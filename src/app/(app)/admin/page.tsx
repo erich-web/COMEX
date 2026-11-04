@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { getLastClosedMeeting, getNextMeeting, getProfiles, getUnits } from "@/lib/queries";
+import { getLastClosedMeeting, getNextMeeting, getProfiles, getStaleOpenMeetings, getUnits } from "@/lib/queries";
 import { similarity } from "@/lib/agenda";
 import { todaySP } from "@/lib/dates";
 import { PageHeader } from "@/components/app/page-header";
+import { StaleMeetingBanner } from "@/components/app/stale-meeting-banner";
 import { Badge } from "@/components/ui/primitives";
 import { MEETING_STATUS_LABELS } from "@/lib/constants";
 import { fmtDate, fmtTime } from "@/lib/format";
@@ -18,7 +19,7 @@ export default async function AdminHome({ searchParams }: PageProps<"/admin">) {
   await requireAdmin();
   const supabase = await createClient();
   const today = todaySP();
-  const [next, last] = await Promise.all([getNextMeeting(), getLastClosedMeeting()]);
+  const [next, last, stale] = await Promise.all([getNextMeeting(), getLastClosedMeeting(), getStaleOpenMeetings()]);
   const meetingId = typeof sp.reuniao === "string" ? sp.reuniao : next?.id;
   const [{ data: meeting }, { data: meetings }, profiles, units] = await Promise.all([
     meetingId ? supabase.from("meetings").select("*").eq("id", meetingId).maybeSingle() : Promise.resolve({ data: null }),
@@ -105,6 +106,11 @@ export default async function AdminHome({ searchParams }: PageProps<"/admin">) {
       </PageHeader>
 
       <div className="space-y-4 px-4 py-4 md:px-8">
+        <StaleMeetingBanner
+          today={today}
+          todayLabel={fmtDate(today, { weekday: "short", day: "2-digit", month: "short" })}
+          meetings={stale.map((m) => ({ id: m.id, label: fmtDate(m.series_date, { weekday: "long", day: "2-digit", month: "short" }), time: fmtTime(m.scheduled_at), status: m.status, items: m.items }))}
+        />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Tile label="Pautas recebidas" value={String(received.length)} suffix={authors ? `de ${authors} ${authors === 1 ? "pessoa" : "pessoas"}` : undefined} />
           <Tile label="Tempo pedido vs. disponível" value={String(requested)} suffix={`/ ${available} min`} tone={requested > available ? "amber" : undefined} />

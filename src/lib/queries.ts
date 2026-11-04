@@ -1,6 +1,6 @@
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
-import { isoWeek, todaySP, weekStart } from "@/lib/dates";
+import { addDays, isoWeek, todaySP, weekStart } from "@/lib/dates";
 import { readSettings } from "@/lib/settings";
 import type { Tables } from "@/lib/types";
 
@@ -26,6 +26,34 @@ export const getNextMeeting = cache(async () => {
     ({ data } = await supabase.from("meetings").select("*, prompt:weekly_prompts(*)").in("status", ["preparing", "published", "in_progress"]).gte("series_date", today).order("series_date").limit(1).maybeSingle());
   }
   return data;
+});
+
+export type StaleMeeting = { id: string; series_date: string; scheduled_at: string; status: string; title: string; items: number };
+
+/**
+ * Reuniões ainda abertas (preparando/publicada/em andamento) com data no passado — COMEX adiado sem reagendar,
+ * ou reunião que ninguém encerrou. Ficam invisíveis para o time (que só vê "a partir de hoje"), por isso o admin precisa decidir.
+ */
+export const getStaleOpenMeetings = cache(async (): Promise<StaleMeeting[]> => {
+  const supabase = await createClient();
+  const today = todaySP();
+  const { data } = await supabase
+    .from("meetings")
+    .select("id,series_date,scheduled_at,status,title")
+    .in("status", ["preparing", "published", "in_progress"])
+    .lt("series_date", today)
+    .gte("series_date", addDays(today, -35))
+    .order("series_date", { ascending: false })
+    .limit(3);
+  if (!data?.length) return [];
+  const { data: items } = await supabase
+    .from("agenda_items")
+    .select("meeting_id")
+    .in("meeting_id", data.map((m) => m.id))
+    .is("deleted_at", null);
+  const counts = new Map<string, number>();
+  for (const i of items ?? []) if (i.meeting_id) counts.set(i.meeting_id, (counts.get(i.meeting_id) ?? 0) + 1);
+  return data.map((m) => ({ ...m, items: counts.get(m.id) ?? 0 }));
 });
 
 export const getLastClosedMeeting = cache(async () => {
