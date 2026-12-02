@@ -45,8 +45,8 @@ export function ChargeButton({ target, canEmail, label = "Cobrar", variant = "ou
     const url = direct ?? waShareLink(text);
     window.open(url, "_blank", "noopener");
     start(async () => {
-      await logCharge(target.id, "whatsapp", counts);
-      toast(direct ? `WhatsApp aberto para ${target.name}` : "WhatsApp aberto — escolha a conversa", { description: "Cobrança registrada no app." });
+      const r = await logCharge(target.id, "whatsapp", counts);
+      toast(direct ? `WhatsApp aberto para ${target.name}` : "WhatsApp aberto — escolha a conversa", { description: r.ok ? "Cobrança registrada no app." : `Não consegui registrar a cobrança: ${r.error}` });
       setOpen(false);
       router.refresh();
     });
@@ -56,8 +56,8 @@ export function ChargeButton({ target, canEmail, label = "Cobrar", variant = "ou
     start(async () => {
       const ok = await copyText(text);
       if (!ok) return toast.error("Não consegui copiar — selecione o texto e copie manualmente.");
-      await logCharge(target.id, "copy", counts);
-      toast("Texto copiado", { description: "Cole no WhatsApp. Cobrança registrada no app." });
+      const r = await logCharge(target.id, "copy", counts);
+      toast("Texto copiado", { description: r.ok ? "Cole no WhatsApp. Cobrança registrada no app." : `Cole no WhatsApp. Não consegui registrar a cobrança: ${r.error}` });
       setOpen(false);
       router.refresh();
     });
