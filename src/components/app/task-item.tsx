@@ -7,6 +7,7 @@ import { TASK_STATUS_LABELS } from "@/lib/constants";
 import type { TaskRow } from "@/lib/queries";
 import type { TaskStatus } from "@/lib/types";
 import { TaskQuickStatus } from "./task-quick-status";
+import { TaskCheck } from "./task-check";
 import { cn } from "@/lib/utils";
 
 export const STATUS_ICON = {
@@ -42,10 +43,12 @@ export function TaskListItem({ task, today, showOwner, quick = true }: { task: T
   const open = !["done", "cancelled"].includes(task.status);
   const late = open && task.due_date && task.due_date < today;
   const days = task.due_date ? daysBetween(task.due_date, today) : 0;
+  const checkable = quick && task.status !== "cancelled";
   return (
-    <div className="flex items-center gap-2 pr-2 hover:bg-primary/[0.03]">
-      <Link href={`/tarefas/${task.id}`} className="flex min-w-0 flex-1 items-center gap-3 px-3 py-3">
-        <Icon className={cn("size-5 shrink-0", task.status === "done" ? "text-green" : task.status === "blocked" || late ? "text-alert" : STATUS_STYLE[task.status].icon)} />
+    <div className={cn("flex items-center gap-2 pr-2 hover:bg-primary/[0.03]", checkable && "pl-1")}>
+      {checkable ? <TaskCheck taskId={task.id} status={task.status} title={task.title} late={!!late} /> : null}
+      <Link href={`/tarefas/${task.id}`} className={cn("flex min-w-0 flex-1 items-center gap-3 py-3", checkable ? "pr-3" : "px-3")}>
+        {!checkable ? <Icon className={cn("size-5 shrink-0", task.status === "done" ? "text-green" : task.status === "blocked" || late ? "text-alert" : STATUS_STYLE[task.status].icon)} /> : null}
         <div className="min-w-0 flex-1">
           <div className={cn("truncate text-sm font-medium", task.status === "done" && "text-mute line-through")}>{task.title}</div>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-mute">

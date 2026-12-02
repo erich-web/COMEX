@@ -9,6 +9,7 @@ App: https://comex-omega.vercel.app · Repositório: github.com/erich-web/COMEX 
 - Anexar arquivo agora aparece direto no cartão da pauta.
 
 ## 2. Compromissos (tarefas)
+- **Check na própria lista** (01/12): o círculo à esquerda de cada compromisso conclui em um toque; outro toque reabre. O botão "Status" continua para em andamento / aguardando / bloqueada, com comentário.
 - Status com cor e rótulo em todas as listas; **troca de status em um toque** (botão "Status" na própria lista) com comentário opcional e "Marcar como concluída".
 - No detalhe: faixa **Concluída / Bloqueada / X dias de atraso** e **linha do tempo** das mudanças (quem mudou, quando).
 - **Lembrete por e-mail a cada 3 dias** (editável em IA e e-mails) para quem tem pendências, com atrasados em destaque e link direto.
