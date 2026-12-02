@@ -28,6 +28,15 @@ Cada pessoa pode desligar os e-mails em **Perfil → E-mails do COMEX**.
 - Novo slide **"Leitura da ata anterior"** logo após a abertura: resumo, decisões (executadas / em execução) e compromissos ainda abertos daquela reunião, com link para o PDF.
 - Encerramento lista as decisões do dia e cobra decisão se não houver nenhuma.
 
+## 5b. Cobrança de compromissos (01/12/2026)
+**Abertura cobrando — rodada no modo reunião.** O bloco de accountability agora é: leitura da ata anterior → **Placar** (entregues desde o último COMEX, em aberto e atrasados por pessoa) → **um slide por pessoa** com seus compromissos (atrasados primeiro). Em cada linha: **Concluído** (imediato), **Adiar** (próximo COMEX, +7/+14 dias, fim do mês ou data), **Bloqueado**, **Cancelar** — os três últimos pedem o motivo. Tudo vira comentário no histórico da tarefa ("Revisado no COMEX de dd/mm: …"). O tempo do bloco é dividido entre o placar e as pessoas.
+
+**Compromissos durante a reunião.** Tecla **T** (ou botão "+ Compromisso") em qualquer slide: o que será feito, responsável (já sugerido: quem apresenta a pauta), prazo em um toque e unidade; marque "Registrar também como decisão" quando for deliberação (tecla **D** já abre assim). O painel lateral lista os **compromissos de hoje por pessoa**, com lápis para editar prazo/responsável ou remover. O slide de encerramento lê os compromissos por responsável, avisa os sem prazo, tem **Copiar resumo / Enviar ao grupo** (WhatsApp) e **Encerrar reunião**.
+
+**Cobrar pelo WhatsApp.** Em **Organização → Compromissos**, a tabela "Accountability por pessoa" ganhou o botão **Cobrar**: abre o WhatsApp da pessoa com a mensagem pronta (atrasados, a vencer, link para atualizar, próximo COMEX) ou copia o texto; também **Mensagem para o grupo** com todos os pendentes. Cada cobrança fica registrada ("cobrado em …") e gera uma notificação no app para o responsável. Para abrir a conversa direto, cadastre o **WhatsApp** da pessoa em **Organização → Usuários**. O envio por e-mail no mesmo botão só funciona com `RESEND_API_KEY` configurada.
+
+**Perfis unificados.** Felipe e Luiz tinham dois perfis cada (um nunca usado); os compromissos e unidades foram reunidos no perfil que eles usam e os nomes curtos passaram a ser Felipe, Luiz, João, Isabela, Bruno e Marília.
+
 ## 6. Atas (arquivo do Wesley)
 - Em **Organização → reunião → Ata**: **enviar o PDF/Word** ou **colar o link do OneDrive/Drive** → o texto é extraído e entra na ata (pesquisável, lido pelo agente, mostrado no modo reunião).
 - **"Estruturar com IA"** propõe resumo executivo, decisões e compromissos (com responsável e prazo) — você marca o que está certo e registra; decisões com responsável geram tarefa.

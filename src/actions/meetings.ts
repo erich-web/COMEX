@@ -135,7 +135,7 @@ const decisionSchema = z.object({
 });
 
 /** Registra decisão e (opcionalmente) a tarefa correspondente — modo reunião. */
-export async function createDecision(input: z.input<typeof decisionSchema>): Promise<ActionResult<{ id: string }>> {
+export async function createDecision(input: z.input<typeof decisionSchema>): Promise<ActionResult<{ id: string; task_id: string | null }>> {
   await requireAdmin();
   const parsed = decisionSchema.safeParse(input);
   if (!parsed.success) return fromZod(parsed.error);
@@ -152,9 +152,15 @@ export async function createDecision(input: z.input<typeof decisionSchema>): Pro
     p_create_task: d.create_task,
   } as unknown as Database["public"]["Functions"]["create_decision_with_task"]["Args"]);
   if (error) return fail(msg(error));
+  const decisionId = data as string;
+  let taskId: string | null = null;
+  if (d.create_task) {
+    const { data: t } = await supabase.from("tasks").select("id").eq("decision_id", decisionId).is("deleted_at", null).order("created_at", { ascending: false }).limit(1).maybeSingle();
+    taskId = t?.id ?? null;
+  }
   revalidateMeeting(d.meeting_id);
   revalidatePath("/tarefas");
-  return { ok: true, data: { id: data as string }, message: d.create_task ? "Decisão registrada e tarefa criada." : "Decisão registrada." };
+  return { ok: true, data: { id: decisionId, task_id: taskId }, message: d.create_task ? "Decisão registrada e compromisso criado." : "Decisão registrada." };
 }
 
 export async function deleteDecision(id: string, meetingId: string): Promise<ActionResult> {

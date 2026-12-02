@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 
 type Role = "admin" | "executive" | "unit_lead" | "guest";
 const ROLE: Record<Role, string> = { admin: "CEO / Administrador", executive: "Executivo COMEX", unit_lead: "Responsável por unidade", guest: "Convidado" };
-type P = { id: string; email: string; full_name: string; short_name: string | null; role: Role; is_active: boolean; units: { unit_id: string; is_lead: boolean; can_edit: boolean }[] };
+type P = { id: string; email: string; full_name: string; short_name: string | null; phone: string | null; role: Role; is_active: boolean; units: { unit_id: string; is_lead: boolean; can_edit: boolean }[] };
 type I = { email: string; full_name: string; short_name: string | null; role: Role; unit_slugs: string[] };
 type U = { id: string; slug: string; name: string };
 
@@ -156,7 +156,7 @@ function InviteSheet({ invite, units, onClose }: { invite: I; units: U[]; onClos
 
 function ProfileSheet({ profile, units, onClose }: { profile: P; units: U[]; onClose: () => void }) {
   const router = useRouter();
-  const [f, setF] = useState({ full_name: profile.full_name, short_name: profile.short_name ?? "", role: profile.role, is_active: profile.is_active });
+  const [f, setF] = useState({ full_name: profile.full_name, short_name: profile.short_name ?? "", phone: profile.phone ?? "", role: profile.role, is_active: profile.is_active });
   const [members, setMembers] = useState(profile.units);
   const [pending, start] = useTransition();
   const toggle = (unitId: string) => setMembers((m) => (m.some((x) => x.unit_id === unitId) ? m.filter((x) => x.unit_id !== unitId) : [...m, { unit_id: unitId, is_lead: true, can_edit: true }]));
@@ -173,6 +173,10 @@ function ProfileSheet({ profile, units, onClose }: { profile: P; units: U[]; onC
             <Input value={f.short_name} onChange={(e) => setF({ ...f, short_name: e.target.value })} />
           </div>
           <div>
+            <Label>WhatsApp</Label>
+            <Input value={f.phone} inputMode="tel" placeholder="+55 11 9…" onChange={(e) => setF({ ...f, phone: e.target.value })} />
+          </div>
+          <div className="col-span-2">
             <Label>Papel</Label>
             <Select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as Role })}>
               {Object.entries(ROLE).map(([k, v]) => (
@@ -186,6 +190,7 @@ function ProfileSheet({ profile, units, onClose }: { profile: P; units: U[]; onC
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" className="size-4 accent-[#2563eb]" checked={f.is_active} onChange={(e) => setF({ ...f, is_active: e.target.checked })} /> Acesso ativo
         </label>
+        <Hint className="mt-0">O WhatsApp é usado pelo botão “Cobrar” (Compromissos) para abrir a conversa com a mensagem pronta.</Hint>
         <div>
           <Label>Unidades e permissões</Label>
           <div className="space-y-1.5">

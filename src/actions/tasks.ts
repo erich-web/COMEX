@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { requireMember, requireAdmin } from "@/lib/auth";
 import type { ActionResult, TaskStatus } from "@/lib/types";
+import { fmtDate } from "@/lib/format";
 import { fail, fromZod, msg, optionalDate, optionalText, optionalUuid } from "./_helpers";
 
 const statusEnum = z.enum(["not_started", "in_progress", "waiting", "blocked", "done", "cancelled"]);
@@ -78,6 +79,55 @@ export async function setTaskStatus(id: string, status: TaskStatus, note?: strin
   if (note?.trim()) await supabase.from("task_comments").insert({ task_id: id, author_id: s.profile.id, body: note.trim() });
   revalidateTasks(id);
   return { ok: true, message: st.data === "done" ? "Tarefa concluída." : "Status atualizado." };
+}
+
+const reviewSchema = z.object({
+  task_id: z.string().uuid(),
+  meeting_id: z.string().uuid(),
+  status: statusEnum.optional(),
+  /** omitido = não mexe; null = remove o prazo; 'YYYY-MM-DD' = novo prazo */
+  due_date: z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida."), z.null()]).optional(),
+  note: optionalText(600),
+});
+
+/**
+ * Revisão de um compromisso durante o COMEX (rodada de cobrança): concluir, adiar, bloquear ou cancelar,
+ * com o motivo registrado no histórico da tarefa ("Revisado no COMEX de dd/mm: …").
+ */
+export async function reviewTaskInMeeting(input: z.input<typeof reviewSchema>): Promise<ActionResult<{ status: TaskStatus; due_date: string | null }>> {
+  const s = await requireAdmin();
+  const parsed = reviewSchema.safeParse(input);
+  if (!parsed.success) return fromZod(parsed.error);
+  const d = parsed.data;
+  if (!d.status && d.due_date === undefined) return fail("Nada para alterar.");
+  const supabase = await createClient();
+  const [{ data: task }, { data: meeting }] = await Promise.all([
+    supabase.from("tasks").select("id,title,status,due_date").eq("id", d.task_id).maybeSingle(),
+    supabase.from("meetings").select("series_date").eq("id", d.meeting_id).maybeSingle(),
+  ]);
+  if (!task) return fail("Compromisso não encontrado.");
+  const patch: { status?: TaskStatus; due_date?: string | null } = {};
+  if (d.status && d.status !== task.status) patch.status = d.status;
+  if (d.due_date !== undefined && d.due_date !== task.due_date) patch.due_date = d.due_date;
+  // adiar um compromisso concluído/cancelado não faz sentido; reabrir é explícito
+  if (patch.due_date !== undefined && !patch.status && ["done", "cancelled"].includes(task.status)) patch.status = "in_progress";
+  if (Object.keys(patch).length) {
+    const { error } = await supabase.from("tasks").update(patch).eq("id", d.task_id);
+    if (error) return fail(msg(error));
+  }
+  const when = meeting ? fmtDate(meeting.series_date, { day: "2-digit", month: "2-digit" }) : "hoje";
+  const what: string[] = [];
+  if (patch.status === "done") what.push("concluído");
+  else if (patch.status === "cancelled") what.push("cancelado");
+  else if (patch.status === "blocked") what.push("bloqueado");
+  else if (patch.status === "waiting") what.push("aguardando terceiros");
+  else if (patch.status === "in_progress") what.push("em andamento");
+  else if (patch.status === "not_started") what.push("não iniciado");
+  if (patch.due_date !== undefined) what.push(patch.due_date ? `novo prazo ${fmtDate(patch.due_date, { day: "2-digit", month: "2-digit" })}` : "sem prazo");
+  const body = `Revisado no COMEX de ${when}: ${what.length ? what.join(", ") : "sem alteração"}${d.note ? ` — ${d.note}` : ""}`;
+  await supabase.from("task_comments").insert({ task_id: d.task_id, author_id: s.profile.id, body });
+  revalidateTasks(d.task_id);
+  return { ok: true, data: { status: patch.status ?? (task.status as TaskStatus), due_date: patch.due_date !== undefined ? patch.due_date : task.due_date } };
 }
 
 export async function completeTaskWithEvidence(id: string, input: { note?: string; evidence_url?: string; evidence_path?: string }): Promise<ActionResult> {

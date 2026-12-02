@@ -3,16 +3,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Gavel, Play, Pause, RotateCcw, X, Plus, Link2, Maximize2, FileText, ExternalLink, CheckCircle2, AlertTriangle } from "lucide-react";
+import { ChevronLeft, ChevronRight, Gavel, Play, Pause, RotateCcw, X, Plus, Link2, Maximize2, FileText, ExternalLink, CheckCircle2, AlertTriangle, Pencil, Trash2, Copy, Send, CalendarClock, Ban, OctagonAlert } from "lucide-react";
 import { createDecision, setMeetingStatus } from "@/actions/meetings";
+import { createTask, deleteTask, reviewTaskInMeeting, updateTask } from "@/actions/tasks";
 import type { Schedule } from "@/lib/agenda";
-import { Input, Label, Select } from "@/components/ui/primitives";
+import type { TaskStatus } from "@/lib/types";
+import { addDays } from "@/lib/dates";
+import { buildMeetingCommitmentsText, waShareLink } from "@/lib/charge";
+import { TASK_STATUS_LABELS } from "@/lib/constants";
+import { Input, Label, Select, Textarea } from "@/components/ui/primitives";
 import { toast } from "@/components/ui/toast";
 import { fmtBRL, fmtBRLShort, fmtDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type Item = { id: string; title: string; description: string; key_question: string | null; attachments: { id: string; name: string }[]; category: string; block_id: string | null; minutes: number; presenter: string; presenter_id: string | null; unit: string | null; unit_id: string | null; requires_decision: boolean; expected_outcome: string | null; proposed_solution: string | null; links: { label?: string; url: string }[] };
-type Decision = { id: string; title: string; owner: string | null; due_date: string | null };
+export type OpenTask = { id: string; title: string; due_date: string | null; status: TaskStatus; owner_id: string | null; owner: string; unit: string | null; origin: string | null; fromLast: boolean };
+export type TodayTask = { id: string; title: string; due_date: string | null; status: TaskStatus; owner_id: string | null; owner: string; unit: string | null; is_decision: boolean };
 export type PreviousMinutes = {
   id: string;
   series_date: string;
@@ -26,25 +32,50 @@ export type PreviousMinutes = {
   decisions: { title: string; owner: string | null; due_date: string | null; done: boolean | null }[];
   openTasks: { title: string; owner: string; due_date: string | null; late: boolean }[];
 };
-type Slide = { kind: "block"; blockId: string } | { kind: "item"; item: Item; blockId: string } | { kind: "previous"; blockId: string };
+type Slide = { kind: "block"; blockId: string } | { kind: "item"; item: Item; blockId: string } | { kind: "previous"; blockId: string } | { kind: "person"; personId: string; blockId: string };
+
+/** Resultado da revisão feita na rodada (mantido em memória para o placar e o encerramento). */
+type Reviewed = { outcome: "done" | "postponed" | "blocked" | "cancelled" | "waiting"; due_date: string | null };
 
 const PREVIOUS_MINUTES_MIN = 10;
+const PERSON_KEY = (ownerId: string | null) => ownerId ?? "none";
 
 export function Presenter(props: {
   meeting: { id: string; title: string; series_date: string; status: string; startClock: string; endClock: string; endMin: number; prompt: string | null };
   goal: number;
   schedule: Schedule;
   items: Item[];
-  decisions: Decision[];
-  accountability: { name: string; late: number; open: number; lateItems: string[] }[];
-  recentlyDone: { id: string; title: string; owner: string }[];
+  openTasks: OpenTask[];
+  todayTasks: TodayTask[];
+  recentlyDone: { id: string; title: string; owner_id: string | null; owner: string }[];
   reviewUnits: { id: string; name: string; revenue: number | null; budget: number | null; prev: number | null; prior: number | null; week: string | null }[];
   profiles: { id: string; name: string }[];
   units: { id: string; name: string }[];
   previous: PreviousMinutes | null;
+  today: string;
+  nextMeetingDate: string;
+  appUrl: string;
 }) {
-  const { meeting, schedule, items, previous } = props;
+  const { meeting, schedule, items, previous, today } = props;
   const router = useRouter();
+
+  // compromissos abertos (rodada de cobrança) e compromissos criados hoje — estado local para resposta imediata
+  const [tasks, setTasks] = useState(props.openTasks);
+  const [reviewed, setReviewed] = useState<Record<string, Reviewed>>({});
+  const [todays, setTodays] = useState(props.todayTasks);
+
+  /** Pessoas da rodada, fixadas na abertura (a ordem não muda enquanto se revisa). */
+  const people = useMemo(() => {
+    const map = new Map<string, { id: string; owner_id: string | null; name: string; open: number; late: number }>();
+    for (const t of props.openTasks) {
+      const k = PERSON_KEY(t.owner_id);
+      const e = map.get(k) ?? { id: k, owner_id: t.owner_id, name: t.owner, open: 0, late: 0 };
+      e.open++;
+      if (t.due_date && t.due_date < today) e.late++;
+      map.set(k, e);
+    }
+    return [...map.values()].sort((a, b) => b.late - a.late || b.open - a.open || a.name.localeCompare(b.name));
+  }, [props.openTasks, today]);
 
   /** Slides + minuto planejado de início de cada um (para medir o atraso em relação à agenda). */
   const slides = useMemo<{ slide: Slide; plannedStartMin: number; budgetMin: number }[]>(() => {
@@ -63,18 +94,27 @@ export function Presenter(props: {
         cursor += prevMin;
         introMin = Math.max(1, introMin - prevMin);
       }
-      out.push({ slide: { kind: "block", blockId: b.id }, plannedStartMin: cursor, budgetMin: introMin });
-      cursor += introMin;
+      // rodada de cobrança: placar + um slide por pessoa, dentro do tempo do bloco
+      const roundPeople = b.kind === "accountability" ? people : [];
+      const perPerson = roundPeople.length ? Math.max(1, Math.floor((introMin - 1) / roundPeople.length)) : 0;
+      const placarMin = Math.max(1, introMin - perPerson * roundPeople.length);
+      out.push({ slide: { kind: "block", blockId: b.id }, plannedStartMin: cursor, budgetMin: roundPeople.length ? placarMin : introMin });
+      cursor += roundPeople.length ? placarMin : introMin;
+      for (const p of roundPeople) {
+        out.push({ slide: { kind: "person", personId: p.id, blockId: b.id }, plannedStartMin: cursor, budgetMin: perPerson });
+        cursor += perPerson;
+      }
       for (const it of blockItems) {
         out.push({ slide: { kind: "item", item: it, blockId: b.id }, plannedStartMin: cursor, budgetMin: it.minutes });
         cursor += it.minutes;
       }
     });
     return out;
-  }, [schedule, items, previous]);
+  }, [schedule, items, previous, people]);
 
   const [idx, setIdx] = useState(0);
-  const [showDecision, setShowDecision] = useState(false);
+  const [dialog, setDialog] = useState<null | { mode: "new"; asDecision: boolean } | { mode: "edit"; task: TodayTask }>(null);
+  const [review, setReview] = useState<null | { task: OpenTask; action: "postpone" | "blocked" | "cancelled" | "waiting" }>(null);
   const cur = slides[idx];
   const slide = cur?.slide;
   const block = schedule.blocks.find((b) => b.id === slide?.blockId);
@@ -107,15 +147,19 @@ export function Presenter(props: {
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+      if (dialog || review) return;
       if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") go(1);
       if (e.key === "ArrowLeft" || e.key === "PageUp") go(-1);
-      if (e.key === "d") setShowDecision(true);
+      if (e.key === "d" || e.key === "t") {
+        e.preventDefault(); // a tecla não pode "vazar" para o campo que recebe o foco no diálogo
+        setDialog({ mode: "new", asDecision: e.key === "d" });
+      }
       if (e.key === "p") setRunning((r) => !r);
       if (e.key === "f") document.documentElement.requestFullscreen?.();
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
-  }, [go]);
+  }, [go, dialog, review]);
 
   const budgetSec = (cur?.budgetMin ?? 0) * 60;
   const remaining = budgetSec - elapsed;
@@ -136,13 +180,39 @@ export function Presenter(props: {
   const forecastClock = `${String(Math.floor(((forecastMin % 1440) + 1440) % 1440 / 60)).padStart(2, "0")}:${String(((forecastMin % 60) + 60) % 60).padStart(2, "0")}`;
   const clock = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }).format(now);
 
-  const [decisions, setDecisions] = useState(props.decisions);
   const [pending, start] = useTransition();
 
   useEffect(() => {
     if (meeting.status === "published") setMeetingStatus(meeting.id, "in_progress");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /** Ação imediata da rodada (concluído) ou confirmada no diálogo (adiar/bloquear/cancelar/aguardando). */
+  function applyReview(task: OpenTask, input: { status?: TaskStatus; due_date?: string | null; note?: string }, outcome: Reviewed["outcome"]) {
+    start(async () => {
+      const r = await reviewTaskInMeeting({ task_id: task.id, meeting_id: meeting.id, ...input });
+      if (!r.ok) return toast.error(r.error);
+      setTasks((xs) => xs.map((t) => (t.id === task.id ? { ...t, status: r.data!.status, due_date: r.data!.due_date } : t)));
+      setReviewed((m) => ({ ...m, [task.id]: { outcome, due_date: r.data!.due_date } }));
+      toast(
+        outcome === "done" ? "Concluído ✓" : outcome === "postponed" ? `Adiado para ${r.data!.due_date ? fmtDate(r.data!.due_date, { day: "2-digit", month: "short" }) : "sem prazo"}` : outcome === "blocked" ? "Marcado como bloqueado" : outcome === "waiting" ? "Aguardando terceiros" : "Cancelado",
+        { description: task.title },
+      );
+      setReview(null);
+    });
+  }
+
+  const personName = (id: string) => people.find((p) => p.id === id)?.name ?? "";
+
+  /** Encerra a reunião direto do slide final (pautas de hoje viram "discutidas") e vai para a ata. */
+  function closeMeeting() {
+    start(async () => {
+      const r = await setMeetingStatus(meeting.id, "closed");
+      if (!r.ok) return toast.error(r.error);
+      toast("Reunião encerrada", { description: "Importe a ata do Wesley assim que chegar." });
+      router.push(`/admin/reunioes/${meeting.id}/ata`);
+    });
+  }
 
   if (!slide || !block) {
     return (
@@ -161,6 +231,8 @@ export function Presenter(props: {
   }
 
   const plannedClock = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+  const currentItem = slide.kind === "item" ? slide.item : null;
+  const nextLabel = !next ? "Fim da agenda" : next.kind === "item" ? `${next.item.title} · ${next.item.minutes}′` : next.kind === "previous" ? "Leitura da ata anterior" : next.kind === "person" ? `Cobrança: ${personName(next.personId)}` : schedule.blocks.find((b) => b.id === next.blockId)?.title;
 
   return (
     <Shell clock={clock} goal={props.goal} meeting={meeting} drift={{ min: driftMin, forecast: forecastClock }}>
@@ -192,11 +264,22 @@ export function Presenter(props: {
             <div className={cn("h-full transition-[width] duration-1000 ease-linear", over ? "bg-[#f06a55]" : warn ? "bg-amber" : "bg-green")} style={{ width: `${progress * 100}%` }} />
           </div>
 
-          <div className="mt-6 flex-1 fade-up" key={idx}>
+          <div className="mt-6 min-h-0 flex-1 overflow-y-auto fade-up" key={idx}>
             {slide.kind === "block" ? (
-              <BlockSlide block={block} blockItems={items.filter((i) => i.block_id === block.id)} meeting={meeting} goal={props.goal} accountability={props.accountability} recentlyDone={props.recentlyDone} reviewUnits={props.reviewUnits} decisionsToday={decisions} />
+              <BlockSlide block={block} blockItems={items.filter((i) => i.block_id === block.id)} meeting={meeting} goal={props.goal} people={people} tasks={tasks} reviewed={reviewed} recentlyDone={props.recentlyDone} reviewUnits={props.reviewUnits} today={today} todays={todays} appUrl={props.appUrl} onCloseMeeting={closeMeeting} closing={pending} />
             ) : slide.kind === "previous" ? (
               <PreviousSlide prev={previous!} />
+            ) : slide.kind === "person" ? (
+              <PersonSlide
+                person={people.find((p) => p.id === slide.personId)!}
+                tasks={tasks.filter((t) => PERSON_KEY(t.owner_id) === slide.personId)}
+                reviewed={reviewed}
+                recentlyDone={props.recentlyDone.filter((t) => PERSON_KEY(t.owner_id) === slide.personId)}
+                today={today}
+                pending={pending}
+                onDone={(t) => applyReview(t, { status: "done" }, "done")}
+                onOpen={(t, action) => setReview({ task: t, action })}
+              />
             ) : (
               <ItemSlide item={slide.item} />
             )}
@@ -210,7 +293,7 @@ export function Presenter(props: {
               {next ? (
                 <>
                   <span className="t-label text-white/40">A seguir: </span>
-                  {next.kind === "item" ? `${next.item.title} · ${next.item.minutes}′` : next.kind === "previous" ? "Leitura da ata anterior" : schedule.blocks.find((b) => b.id === next.blockId)?.title}
+                  {nextLabel}
                 </>
               ) : (
                 "Fim da agenda"
@@ -222,65 +305,116 @@ export function Presenter(props: {
           </div>
         </section>
 
-        {/* Painel lateral: decisões */}
+        {/* Painel lateral: compromissos de hoje */}
         <aside className="flex min-h-0 flex-col border-t border-white/15 bg-ink lg:border-l lg:border-t-0">
-          <div className="flex items-center justify-between border-b border-white/15 px-4 py-3">
-            <div className="section-label !text-green">Decisões da reunião · {decisions.length}</div>
-            <button onClick={() => setShowDecision(true)} className="flex items-center gap-1 rounded-[8px] bg-green px-3 py-1.5 text-[10px] font-bold text-white">
-              <Plus className="size-3.5" /> Decisão
-            </button>
+          <div className="flex items-center justify-between gap-2 border-b border-white/15 px-4 py-3">
+            <div className="section-label !text-green">Compromissos de hoje · {todays.length}</div>
+            <div className="flex gap-1.5">
+              <button onClick={() => setDialog({ mode: "new", asDecision: true })} className="flex items-center gap-1 rounded-[8px] border border-green/60 px-2.5 py-1.5 text-[10px] font-bold text-green hover:bg-green/10" title="Registrar decisão (D)">
+                <Gavel className="size-3.5" /> Decisão
+              </button>
+              <button onClick={() => setDialog({ mode: "new", asDecision: false })} className="flex items-center gap-1 rounded-[8px] bg-green px-2.5 py-1.5 text-[10px] font-bold text-white" title="Novo compromisso (T)">
+                <Plus className="size-3.5" /> Compromisso
+              </button>
+            </div>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-            {decisions.length === 0 ? (
-              <p className="text-xs text-white/50">Nenhuma decisão registrada ainda. Pressione “D” para registrar.</p>
+            {todays.length === 0 ? (
+              <p className="text-xs text-white/50">Nenhum compromisso registrado ainda. Pressione “T” para um compromisso ou “D” para uma decisão com responsável e prazo.</p>
             ) : (
-              <ul className="space-y-2">
-                {decisions.map((d) => (
-                  <li key={d.id} className="border-l-2 border-green pl-3">
-                    <div className="text-sm">{d.title}</div>
-                    <div className="text-[11px] text-white/50">
-                      {d.owner ?? "sem responsável"}
-                      {d.due_date ? ` · até ${fmtDate(d.due_date)}` : ""}
+              <div className="space-y-4">
+                {groupByOwner(todays).map((g) => (
+                  <div key={g.key}>
+                    <div className="mb-1 flex items-baseline justify-between">
+                      <span className="text-sm font-semibold">{g.name}</span>
+                      <span className="text-[11px] text-white/50">{g.tasks.length}</span>
                     </div>
-                  </li>
+                    <ul className="space-y-1.5">
+                      {g.tasks.map((t) => (
+                        <li key={t.id} className="group flex items-start gap-2 border-l-2 border-green pl-3">
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm leading-snug">
+                              {t.is_decision ? <Gavel className="mr-1 inline size-3.5 text-green" /> : null}
+                              {t.title}
+                            </div>
+                            <div className={cn("text-[11px]", t.due_date ? "text-white/50" : "text-amber")}>{t.due_date ? `até ${fmtDate(t.due_date, { weekday: "short", day: "2-digit", month: "short" })}` : "sem prazo — defina um"}</div>
+                          </div>
+                          <button onClick={() => setDialog({ mode: "edit", task: t })} className="rounded p-1 text-white/40 hover:bg-white/10 hover:text-white" aria-label="Editar">
+                            <Pencil className="size-3.5" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 ))}
-              </ul>
+              </div>
             )}
           </div>
           <div className="border-t border-white/15 px-4 py-3">
             <div className="scroll-x flex gap-1">
               {slides.map((s, i) => (
-                <button key={i} onClick={() => (setIdx(i), setElapsed(0))} className={cn("h-1.5 shrink-0 rounded-full", s.slide.kind === "block" ? "w-4" : "w-2", i === idx ? "bg-green" : i < idx ? "bg-white/40" : "bg-white/15")} aria-label={`Slide ${i + 1}`} />
+                <button key={i} onClick={() => (setIdx(i), setElapsed(0))} className={cn("h-1.5 shrink-0 rounded-full", s.slide.kind === "block" ? "w-4" : s.slide.kind === "person" ? "w-1.5" : "w-2", i === idx ? "bg-green" : i < idx ? "bg-white/40" : "bg-white/15")} aria-label={`Slide ${i + 1}`} />
               ))}
             </div>
             <div className="mt-2 flex items-center justify-between text-[10px] text-white/40">
               <span>
                 {idx + 1}/{slides.length}
               </span>
-              <span>← → navegar · P pausar · D decisão · F tela cheia</span>
+              <span>← → navegar · T compromisso · D decisão · P pausar · F tela cheia</span>
             </div>
           </div>
         </aside>
       </div>
 
-      {showDecision ? (
-        <DecisionDialog
+      {dialog ? (
+        <CommitmentDialog
+          key={dialog.mode === "edit" ? dialog.task.id : "new"}
           meetingId={meeting.id}
-          item={slide.kind === "item" ? slide.item : null}
+          item={currentItem}
+          initial={dialog.mode === "edit" ? dialog.task : null}
+          asDecision={dialog.mode === "new" ? dialog.asDecision || !!currentItem?.requires_decision : false}
           profiles={props.profiles}
           units={props.units}
-          onClose={() => setShowDecision(false)}
-          onCreated={(d) => {
-            setDecisions((xs) => [...xs, d]);
-            setShowDecision(false);
+          today={today}
+          nextMeetingDate={props.nextMeetingDate}
+          onClose={() => setDialog(null)}
+          onSaved={(t) => {
+            setTodays((xs) => (xs.some((x) => x.id === t.id) ? xs.map((x) => (x.id === t.id ? t : x)) : [...xs, t]));
+            setDialog(null);
             router.refresh();
           }}
+          onDeleted={(id) => {
+            setTodays((xs) => xs.filter((x) => x.id !== id));
+            setDialog(null);
+            router.refresh();
+          }}
+        />
+      ) : null}
+
+      {review ? (
+        <ReviewDialog
+          task={review.task}
+          action={review.action}
+          today={today}
+          nextMeetingDate={props.nextMeetingDate}
           pending={pending}
-          start={start}
+          onClose={() => setReview(null)}
+          onConfirm={(input, outcome) => applyReview(review.task, input, outcome)}
         />
       ) : null}
     </Shell>
   );
+}
+
+function groupByOwner<T extends { owner_id: string | null; owner: string }>(list: T[]) {
+  const map = new Map<string, { key: string; name: string; tasks: T[] }>();
+  for (const t of list) {
+    const k = PERSON_KEY(t.owner_id);
+    const g = map.get(k) ?? { key: k, name: t.owner, tasks: [] };
+    g.tasks.push(t);
+    map.set(k, g);
+  }
+  return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 function Shell({ children, clock, goal, meeting, drift }: { children: React.ReactNode; clock: string; goal: number; meeting: { id: string; title: string; series_date: string; endClock: string }; drift: { min: number; forecast: string } | null }) {
@@ -316,6 +450,194 @@ function Shell({ children, clock, goal, meeting, drift }: { children: React.Reac
     </div>
   );
 }
+
+/* ------------------------------------------------------------------ */
+/* Rodada de cobrança                                                  */
+/* ------------------------------------------------------------------ */
+
+const dueLabel = (due: string | null, today: string) => {
+  if (!due) return { text: "sem prazo", late: false };
+  if (due < today) return { text: `venceu ${fmtDate(due, { day: "2-digit", month: "short" })}`, late: true };
+  if (due === today) return { text: "vence hoje", late: false };
+  return { text: `até ${fmtDate(due, { weekday: "short", day: "2-digit", month: "short" })}`, late: false };
+};
+
+function PersonSlide({ person, tasks, reviewed, recentlyDone, today, pending, onDone, onOpen }: { person: { id: string; name: string; open: number; late: number }; tasks: OpenTask[]; reviewed: Record<string, Reviewed>; recentlyDone: { id: string; title: string }[]; today: string; pending: boolean; onDone: (t: OpenTask) => void; onOpen: (t: OpenTask, action: "postpone" | "blocked" | "cancelled" | "waiting") => void }) {
+  const stillOpen = tasks.filter((t) => !["done", "cancelled"].includes(t.status));
+  const late = stillOpen.filter((t) => t.due_date && t.due_date < today);
+  const resolvedNow = Object.entries(reviewed).filter(([id, r]) => tasks.some((t) => t.id === id) && (r.outcome === "done" || r.outcome === "cancelled")).length;
+  const ordered = [...tasks].sort((a, b) => {
+    const ra = reviewed[a.id] ? 1 : 0, rb = reviewed[b.id] ? 1 : 0;
+    if (ra !== rb) return ra - rb; // revisados vão para o fim
+    const la = a.due_date && a.due_date < today ? 0 : 1, lb = b.due_date && b.due_date < today ? 0 : 1;
+    return la - lb || (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999");
+  });
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <div className="section-label !text-green">Rodada de cobrança</div>
+          <h2 className="t-display mt-1 text-5xl lg:text-6xl">{person.name}</h2>
+        </div>
+        <div className="flex gap-6 text-right">
+          <Stat value={stillOpen.length} label="em aberto" />
+          <Stat value={late.length} label={late.length === 1 ? "atrasado" : "atrasados"} tone={late.length ? "alert" : "mute"} />
+          <Stat value={recentlyDone.length} label="entregues desde o último COMEX" tone="green" />
+          {resolvedNow ? <Stat value={resolvedNow} label="resolvidos agora" tone="green" /> : null}
+        </div>
+      </div>
+      <ul className="mt-6 divide-y divide-white/10">
+        {ordered.map((t) => {
+          const r = reviewed[t.id];
+          const due = dueLabel(t.due_date, today);
+          const closed = ["done", "cancelled"].includes(t.status);
+          return (
+            <li key={t.id} className={cn("flex flex-wrap items-center gap-x-4 gap-y-2 py-3", closed && "opacity-50")}>
+              <div className="min-w-0 flex-1">
+                <div className={cn("text-xl leading-snug lg:text-2xl", closed && "line-through")}>{t.title}</div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-sm text-white/55">
+                  {t.origin ? <span>COMEX {fmtDate(t.origin, { day: "2-digit", month: "2-digit" })}</span> : null}
+                  {t.unit ? <span>{t.unit}</span> : null}
+                  <span className={cn(due.late && !closed && "font-bold text-[#ff8a75]")}>{due.text}</span>
+                  {!closed && t.status !== "not_started" && t.status !== "in_progress" ? <span className={cn("rounded px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-[0.05em]", t.status === "blocked" ? "bg-[#f06a55]/20 text-[#ff8a75]" : "bg-amber/20 text-amber")}>{TASK_STATUS_LABELS[t.status]}</span> : null}
+                  {r ? (
+                    <span className="inline-flex items-center gap-1 rounded bg-green/20 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-[0.05em] text-green">
+                      <CheckCircle2 className="size-3" />
+                      {r.outcome === "done" ? "concluído agora" : r.outcome === "postponed" ? "adiado agora" : r.outcome === "blocked" ? "bloqueio registrado" : r.outcome === "waiting" ? "aguardando terceiros" : "cancelado agora"}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+              {!closed ? (
+                <div className="flex shrink-0 flex-wrap gap-1.5">
+                  <RoundButton tone="green" disabled={pending} onClick={() => onDone(t)} icon={<CheckCircle2 className="size-4" />} label="Concluído" />
+                  <RoundButton disabled={pending} onClick={() => onOpen(t, "postpone")} icon={<CalendarClock className="size-4" />} label="Adiar" />
+                  <RoundButton tone="amber" disabled={pending} onClick={() => onOpen(t, "blocked")} icon={<OctagonAlert className="size-4" />} label="Bloqueado" />
+                  <RoundButton tone="ghost" disabled={pending} onClick={() => onOpen(t, "cancelled")} icon={<Ban className="size-4" />} label="Cancelar" />
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+        {tasks.length === 0 ? <li className="py-6 text-white/50">Nenhum compromisso em aberto.</li> : null}
+      </ul>
+      {recentlyDone.length ? (
+        <div className="mt-auto pt-6 text-sm text-white/50">
+          <span className="text-green">✓</span> Entregou desde o último COMEX: {recentlyDone.slice(0, 4).map((t) => t.title).join(" · ")}
+          {recentlyDone.length > 4 ? ` · +${recentlyDone.length - 4}` : ""}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function Stat({ value, label, tone = "default" }: { value: number; label: string; tone?: "default" | "alert" | "green" | "mute" }) {
+  return (
+    <div>
+      <div className={cn("t-display text-4xl tabular leading-none", tone === "alert" ? "text-[#ff8a75]" : tone === "green" ? "text-green" : tone === "mute" ? "text-white/40" : "text-white")}>{value}</div>
+      <div className="mt-1 max-w-[12ch] text-[11px] uppercase leading-tight tracking-[0.06em] text-white/50">{label}</div>
+    </div>
+  );
+}
+
+function RoundButton({ tone = "default", onClick, icon, label, disabled }: { tone?: "default" | "green" | "amber" | "ghost"; onClick: () => void; icon: React.ReactNode; label: string; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        "inline-flex h-10 items-center gap-1.5 rounded-[10px] border px-3 text-[12px] font-bold transition-colors disabled:opacity-50",
+        tone === "green" ? "border-green bg-green text-white hover:bg-green-dark" : tone === "amber" ? "border-amber/60 text-amber hover:bg-amber/15" : tone === "ghost" ? "border-white/15 text-white/60 hover:border-[#f06a55]/60 hover:text-[#ff8a75]" : "border-white/30 text-white hover:bg-white/10",
+      )}
+    >
+      {icon} {label}
+    </button>
+  );
+}
+
+/** Confirmação da revisão com motivo (adiar com novo prazo, bloquear, cancelar, aguardando terceiros). */
+function ReviewDialog({ task, action, today, nextMeetingDate, pending, onClose, onConfirm }: { task: OpenTask; action: "postpone" | "blocked" | "cancelled" | "waiting"; today: string; nextMeetingDate: string; pending: boolean; onClose: () => void; onConfirm: (input: { status?: TaskStatus; due_date?: string | null; note?: string }, outcome: Reviewed["outcome"]) => void }) {
+  const [due, setDue] = useState<string>(nextMeetingDate);
+  const [note, setNote] = useState("");
+  const [kind, setKind] = useState(action);
+  const titles = { postpone: "Adiar compromisso", blocked: "Registrar bloqueio", cancelled: "Cancelar compromisso", waiting: "Aguardando terceiros" } as const;
+  const presets = datePresets(today, nextMeetingDate);
+  function confirm() {
+    if (kind === "postpone") onConfirm({ due_date: due || null, note: note || undefined, status: task.status === "blocked" || task.status === "waiting" ? "in_progress" : undefined }, "postponed");
+    else if (kind === "blocked") onConfirm({ status: "blocked", note: note || undefined }, "blocked");
+    else if (kind === "waiting") onConfirm({ status: "waiting", note: note || undefined }, "waiting");
+    else onConfirm({ status: "cancelled", note: note || undefined }, "cancelled");
+  }
+  return (
+    <Overlay onClose={onClose} title={titles[kind]} subtitle={task.title}>
+      <div className="mt-4 flex gap-1.5">
+        {(["postpone", "blocked", "waiting", "cancelled"] as const).map((k) => (
+          <button key={k} type="button" onClick={() => setKind(k)} className={cn("rounded-full border px-3 py-1 text-[11px] font-bold", kind === k ? "border-green bg-green text-white" : "border-white/20 text-white/70 hover:bg-white/10")}>
+            {k === "postpone" ? "Adiar" : k === "blocked" ? "Bloqueado" : k === "waiting" ? "Aguardando" : "Cancelar"}
+          </button>
+        ))}
+      </div>
+      {kind === "postpone" ? (
+        <div className="mt-4">
+          <Label className="text-white/60">Novo prazo</Label>
+          <div className="mb-2 flex flex-wrap gap-1.5">
+            {presets.map((p) => (
+              <button key={p.date} type="button" onClick={() => setDue(p.date)} className={cn("rounded-full border px-3 py-1 text-[11px] font-bold", due === p.date ? "border-green bg-green text-white" : "border-white/20 text-white/70 hover:bg-white/10")}>
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <Input type="date" value={due} onChange={(e) => setDue(e.target.value)} className="border-white/20 bg-primary text-white" />
+        </div>
+      ) : null}
+      <div className="mt-4">
+        <Label className="text-white/60">{kind === "postpone" ? "Motivo (opcional)" : kind === "cancelled" ? "Por que não será feito" : "O que trava / de quem depende"}</Label>
+        <Textarea autoFocus value={note} onChange={(e) => setNote(e.target.value)} rows={2} className="min-h-[60px] border-white/20 bg-primary text-white" />
+      </div>
+      <button disabled={pending || (kind === "postpone" && !due)} onClick={confirm} className="mt-4 w-full rounded-[10px] bg-green py-3 text-[12px] font-bold text-white disabled:opacity-50">
+        {pending ? "Salvando…" : kind === "postpone" ? `Adiar para ${due ? fmtDate(due, { weekday: "short", day: "2-digit", month: "short" }) : "…"}` : kind === "blocked" ? "Registrar bloqueio" : kind === "waiting" ? "Registrar" : "Cancelar compromisso"}
+      </button>
+    </Overlay>
+  );
+}
+
+function datePresets(today: string, nextMeetingDate: string) {
+  const endOfMonth = (() => {
+    const d = new Date(today + "T12:00:00Z");
+    const e = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0));
+    return e.toISOString().slice(0, 10);
+  })();
+  const list = [
+    { label: `Próximo COMEX · ${fmtDate(nextMeetingDate, { weekday: "short", day: "2-digit", month: "short" })}`, date: nextMeetingDate },
+    { label: "+7 dias", date: addDays(today, 7) },
+    { label: "+14 dias", date: addDays(today, 14) },
+    { label: `Fim do mês · ${fmtDate(endOfMonth, { day: "2-digit", month: "short" })}`, date: endOfMonth },
+  ];
+  // sem duplicatas de data
+  return list.filter((p, i) => list.findIndex((q) => q.date === p.date) === i && p.date > today);
+}
+
+function Overlay({ children, onClose, title, subtitle }: { children: React.ReactNode; onClose: () => void; title: string; subtitle?: string | null }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/70 p-4 lg:items-center" onClick={onClose}>
+      <div className="w-full max-w-lg rounded-[14px] border border-white/15 bg-ink p-5 text-white fade-up" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between">
+          <div className="t-display text-2xl">{title}</div>
+          <button onClick={onClose} aria-label="Fechar">
+            <X className="size-5" />
+          </button>
+        </div>
+        {subtitle ? <div className="mt-1 text-xs text-white/50">{subtitle}</div> : null}
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Slides de bloco                                                     */
+/* ------------------------------------------------------------------ */
 
 function PreviousSlide({ prev }: { prev: PreviousMinutes }) {
   const pendingDecisions = prev.decisions.filter((d) => d.done !== true);
@@ -383,11 +705,12 @@ function PreviousSlide({ prev }: { prev: PreviousMinutes }) {
           )}
         </div>
       </div>
+      <p className="mt-auto pt-4 text-sm text-white/40">A seguir: placar e rodada de cobrança, pessoa por pessoa.</p>
     </div>
   );
 }
 
-function BlockSlide({ block, blockItems: items, ...p }: { block: Schedule["blocks"][number]; blockItems: Item[]; meeting: { prompt: string | null }; goal: number; accountability: { name: string; late: number; open: number; lateItems: string[] }[]; recentlyDone: { id: string; title: string; owner: string }[]; reviewUnits: { id: string; name: string; revenue: number | null; budget: number | null; prev: number | null; prior: number | null; week: string | null }[]; decisionsToday: Decision[] }) {
+function BlockSlide({ block, blockItems: items, ...p }: { block: Schedule["blocks"][number]; blockItems: Item[]; meeting: { prompt: string | null; series_date: string }; goal: number; people: { id: string; owner_id: string | null; name: string; open: number; late: number }[]; tasks: OpenTask[]; reviewed: Record<string, Reviewed>; recentlyDone: { id: string; title: string; owner_id: string | null; owner: string }[]; reviewUnits: { id: string; name: string; revenue: number | null; budget: number | null; prev: number | null; prior: number | null; week: string | null }[]; today: string; todays: TodayTask[]; appUrl: string; onCloseMeeting: () => void; closing: boolean }) {
   if (block.kind === "opening") {
     return (
       <div className="flex h-full flex-col justify-center">
@@ -402,40 +725,60 @@ function BlockSlide({ block, blockItems: items, ...p }: { block: Schedule["block
     );
   }
   if (block.kind === "accountability") {
+    const rows = p.people.map((person) => {
+      const mine = p.tasks.filter((t) => PERSON_KEY(t.owner_id) === person.id);
+      const open = mine.filter((t) => !["done", "cancelled"].includes(t.status));
+      const late = open.filter((t) => t.due_date && t.due_date < p.today);
+      const delivered = p.recentlyDone.filter((t) => PERSON_KEY(t.owner_id) === person.id).length;
+      const resolved = mine.filter((t) => p.reviewed[t.id]).length;
+      return { person, open: open.length, late: late.length, delivered, resolved };
+    });
+    const totals = rows.reduce((a, r) => ({ open: a.open + r.open, late: a.late + r.late, delivered: a.delivered + r.delivered }), { open: 0, late: 0, delivered: 0 });
     return (
-      <div className="grid h-full gap-8 lg:grid-cols-2">
-        <div>
-          <h2 className="t-display text-4xl lg:text-5xl">Compromissos pendentes</h2>
-          <ul className="mt-5 space-y-3">
-            {p.accountability.slice(0, 8).map((a) => (
-              <li key={a.name} className="border-b border-white/15 pb-3">
-                <div className="flex items-baseline justify-between">
-                  <span className="text-xl font-semibold">{a.name}</span>
-                  <span className="tabular text-sm text-white/60">
-                    {a.late > 0 ? <span className="mr-3 font-bold text-[#ff8a75]">{a.late} atrasada{a.late > 1 ? "s" : ""}</span> : null}
-                    {a.open} aberta{a.open > 1 ? "s" : ""}
-                  </span>
-                </div>
-                {a.lateItems.length ? <div className="mt-1 text-sm text-white/50">{a.lateItems.join(" · ")}</div> : null}
-              </li>
-            ))}
-            {p.accountability.length === 0 ? <li className="text-white/50">Nenhum compromisso em aberto.</li> : null}
-          </ul>
+      <div className="flex h-full flex-col">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <div className="section-label !text-green">Placar</div>
+            <h2 className="t-display mt-1 text-4xl lg:text-5xl">Compromissos assumidos</h2>
+          </div>
+          <div className="flex gap-6">
+            <Stat value={totals.delivered} label="entregues desde o último COMEX" tone="green" />
+            <Stat value={totals.open} label="em aberto" />
+            <Stat value={totals.late} label="atrasados" tone={totals.late ? "alert" : "mute"} />
+          </div>
         </div>
-        <div>
-          <h2 className="t-display text-4xl text-green lg:text-5xl">Entregue desde o último COMEX</h2>
-          <ul className="mt-5 space-y-2 text-lg">
-            {p.recentlyDone.slice(0, 10).map((t) => (
-              <li key={t.id} className="flex gap-3">
-                <span className="text-green">✓</span>
-                <span>
-                  {t.title} <span className="text-sm text-white/50">— {t.owner}</span>
-                </span>
-              </li>
-            ))}
-            {p.recentlyDone.length === 0 ? <li className="text-white/50">Nenhuma entrega registrada.</li> : null}
-          </ul>
+        <div className="mt-5 overflow-hidden rounded-[14px] border border-white/15">
+          <table className="w-full text-left">
+            <thead className="bg-white/5 text-[11px] uppercase tracking-[0.08em] text-white/50">
+              <tr>
+                <th className="px-4 py-2 font-semibold">Pessoa</th>
+                <th className="px-4 py-2 text-right font-semibold">Entregues</th>
+                <th className="px-4 py-2 text-right font-semibold">Em aberto</th>
+                <th className="px-4 py-2 text-right font-semibold">Atrasados</th>
+                <th className="px-4 py-2 text-right font-semibold">Revisados hoje</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/10">
+              {rows.map((r) => (
+                <tr key={r.person.id}>
+                  <td className="px-4 py-2.5 text-xl font-semibold">{r.person.name}</td>
+                  <td className="px-4 py-2.5 text-right text-xl tabular text-green">{r.delivered}</td>
+                  <td className="px-4 py-2.5 text-right text-xl tabular">{r.open}</td>
+                  <td className={cn("px-4 py-2.5 text-right text-xl tabular", r.late ? "font-bold text-[#ff8a75]" : "text-white/40")}>{r.late}</td>
+                  <td className="px-4 py-2.5 text-right text-xl tabular text-white/70">{r.resolved || "—"}</td>
+                </tr>
+              ))}
+              {rows.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-4 py-6 text-white/50">
+                    Nenhum compromisso em aberto. 👏
+                  </td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
         </div>
+        <p className="mt-auto pt-4 text-sm text-white/40">Avance para cobrar pessoa por pessoa — cada compromisso sai daqui concluído, adiado com novo prazo, bloqueado ou cancelado.</p>
       </div>
     );
   }
@@ -473,28 +816,7 @@ function BlockSlide({ block, blockItems: items, ...p }: { block: Schedule["block
     );
   }
   if (block.kind === "closing") {
-    return (
-      <div className="flex h-full flex-col">
-        <h2 className="t-display text-5xl lg:text-7xl">{block.title}</h2>
-        <div className="mt-6 text-xl text-white/60">{p.decisionsToday.length} decis{p.decisionsToday.length === 1 ? "ão registrada" : "ões registradas"} hoje · cada uma com responsável e prazo</div>
-        {p.decisionsToday.length ? (
-          <ol className="mt-6 space-y-3">
-            {p.decisionsToday.map((d, i) => (
-              <li key={d.id} className="flex items-baseline gap-4 text-2xl">
-                <span className="t-display text-3xl text-green">{i + 1}</span>
-                <span>
-                  {d.title}
-                  <span className="ml-3 text-base text-white/50">{d.owner ?? "sem responsável"}{d.due_date ? ` · até ${fmtDate(d.due_date, { day: "2-digit", month: "short" })}` : ""}</span>
-                </span>
-              </li>
-            ))}
-          </ol>
-        ) : (
-          <p className="mt-6 text-lg text-amber">Nenhuma decisão registrada — uma reunião deve produzir resultados, não só discussões. Pressione “D”.</p>
-        )}
-        <p className="mt-auto pt-6 text-sm text-white/50">Ao sair, encerre a reunião em Organização → Ata e importe a ata do Wesley assim que chegar.</p>
-      </div>
-    );
+    return <ClosingSlide title={block.title} todays={p.todays} reviewed={p.reviewed} meetingDate={p.meeting.series_date} appUrl={p.appUrl} onCloseMeeting={p.onCloseMeeting} closing={p.closing} />;
   }
   return (
     <div className="flex h-full flex-col justify-center">
@@ -518,6 +840,94 @@ function BlockSlide({ block, blockItems: items, ...p }: { block: Schedule["block
           ))}
         </ol>
       ) : null}
+    </div>
+  );
+}
+
+function ClosingSlide({ title, todays, reviewed, meetingDate, appUrl, onCloseMeeting, closing }: { title: string; todays: TodayTask[]; reviewed: Record<string, Reviewed>; meetingDate: string; appUrl: string; onCloseMeeting: () => void; closing: boolean }) {
+  const [confirming, setConfirming] = useState(false);
+  const groups = groupByOwner(todays);
+  const counts = Object.values(reviewed).reduce(
+    (a, r) => ({ ...a, [r.outcome]: (a[r.outcome] ?? 0) + 1 }),
+    {} as Record<Reviewed["outcome"], number>,
+  );
+  const roundSummary = [counts.done ? `${counts.done} concluído${counts.done > 1 ? "s" : ""}` : null, counts.postponed ? `${counts.postponed} adiado${counts.postponed > 1 ? "s" : ""}` : null, counts.blocked ? `${counts.blocked} bloqueado${counts.blocked > 1 ? "s" : ""}` : null, counts.waiting ? `${counts.waiting} aguardando` : null, counts.cancelled ? `${counts.cancelled} cancelado${counts.cancelled > 1 ? "s" : ""}` : null].filter(Boolean).join(" · ");
+  const text = buildMeetingCommitmentsText({ meetingLabel: fmtDate(meetingDate, { day: "2-digit", month: "2-digit" }), groups: groups.map((g) => ({ name: g.name, tasks: g.tasks.map((t) => ({ title: t.title, due_date: t.due_date })) })), appUrl });
+  const noDue = todays.filter((t) => !t.due_date).length;
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("Resumo copiado", { description: "Cole no grupo do COMEX." });
+    } catch {
+      toast.error("Não consegui copiar — abra no WhatsApp pelo outro botão.");
+    }
+  }
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h2 className="t-display text-4xl lg:text-6xl">{title}</h2>
+          <div className="mt-2 text-lg text-white/60">
+            {todays.length} compromisso{todays.length === 1 ? "" : "s"} assumido{todays.length === 1 ? "" : "s"} hoje
+            {roundSummary ? ` · rodada: ${roundSummary}` : ""}
+          </div>
+        </div>
+        {todays.length ? (
+          <div className="flex gap-2">
+            <button onClick={copy} className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-white/30 px-3 text-[12px] font-bold hover:bg-white/10">
+              <Copy className="size-4" /> Copiar resumo
+            </button>
+            <a href={waShareLink(text)} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-green px-3 text-[12px] font-bold text-white hover:bg-green-dark">
+              <Send className="size-4" /> Enviar ao grupo
+            </a>
+          </div>
+        ) : null}
+      </div>
+      {noDue ? (
+        <p className="mt-3 flex items-center gap-2 text-amber">
+          <AlertTriangle className="size-4" /> {noDue} compromisso{noDue > 1 ? "s" : ""} sem prazo — defina antes de encerrar (lápis no painel ao lado).
+        </p>
+      ) : null}
+      {groups.length ? (
+        <div className="mt-6 grid gap-x-10 gap-y-5 lg:grid-cols-2">
+          {groups.map((g) => (
+            <div key={g.key}>
+              <div className="t-display text-2xl text-green">{g.name}</div>
+              <ul className="mt-1.5 space-y-1.5">
+                {g.tasks.map((t) => (
+                  <li key={t.id} className="flex items-baseline gap-3 text-xl leading-snug">
+                    <span className="mt-2 size-2 shrink-0 rounded-full bg-green" />
+                    <span>
+                      {t.title}
+                      <span className={cn("ml-2 text-base", t.due_date ? "text-white/50" : "text-amber")}>{t.due_date ? `até ${fmtDate(t.due_date, { weekday: "short", day: "2-digit", month: "short" })}` : "sem prazo"}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="mt-6 text-lg text-amber">Nenhum compromisso registrado — uma reunião deve produzir resultados, não só discussões. Pressione “T” ou “D”.</p>
+      )}
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-6">
+        <p className="text-sm text-white/50">Leia os compromissos em voz alta para confirmação. O próximo COMEX abre cobrando esta lista.</p>
+        {confirming ? (
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-white/70">Encerrar agora? As pautas de hoje ficam como discutidas.</span>
+            <button onClick={onCloseMeeting} disabled={closing} className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-[#f06a55] px-3 text-[12px] font-bold text-white disabled:opacity-50">
+              {closing ? "Encerrando…" : "Confirmar encerramento"}
+            </button>
+            <button onClick={() => setConfirming(false)} className="h-10 rounded-[10px] border border-white/20 px-3 text-[12px] font-bold text-white/70">
+              Voltar
+            </button>
+          </div>
+        ) : (
+          <button onClick={() => setConfirming(true)} className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-white/30 px-3 text-[12px] font-bold hover:bg-white/10">
+            <CheckCircle2 className="size-4" /> Encerrar reunião
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -585,71 +995,118 @@ function ItemSlide({ item }: { item: Item }) {
   );
 }
 
-function DecisionDialog({ meetingId, item, profiles, units, onClose, onCreated, pending, start }: { meetingId: string; item: Item | null; profiles: { id: string; name: string }[]; units: { id: string; name: string }[]; onClose: () => void; onCreated: (d: Decision) => void; pending: boolean; start: (fn: () => Promise<void>) => void }) {
-  const [f, setF] = useState({ title: item ? `${item.title}: ` : "", owner_id: item?.presenter_id ?? "", unit_id: item?.unit_id ?? "", due_date: "", create_task: true });
+/* ------------------------------------------------------------------ */
+/* Compromisso / decisão (criar e editar)                              */
+/* ------------------------------------------------------------------ */
+
+function CommitmentDialog({ meetingId, item, initial, asDecision, profiles, units, today, nextMeetingDate, onClose, onSaved, onDeleted }: { meetingId: string; item: Item | null; initial: TodayTask | null; asDecision: boolean; profiles: { id: string; name: string }[]; units: { id: string; name: string }[]; today: string; nextMeetingDate: string; onClose: () => void; onSaved: (t: TodayTask) => void; onDeleted: (id: string) => void }) {
+  const editing = !!initial;
+  const [f, setF] = useState({
+    title: initial?.title ?? (asDecision && item ? `${item.title}: ` : ""),
+    owner_id: initial?.owner_id ?? item?.presenter_id ?? "",
+    unit_id: initial ? (units.find((u) => u.name === initial.unit)?.id ?? "") : (item?.unit_id ?? ""),
+    due_date: initial?.due_date ?? nextMeetingDate,
+    decision: editing ? initial!.is_decision : asDecision,
+  });
+  const [pending, start] = useTransition();
+  const presets = datePresets(today, nextMeetingDate);
+  const ownerName = (id: string) => profiles.find((p) => p.id === id)?.name ?? "Sem responsável";
+  const unitName = (id: string) => units.find((u) => u.id === id)?.name ?? null;
+
+  function save() {
+    start(async () => {
+      if (editing && initial) {
+        const r = await updateTask(initial.id, { title: f.title, owner_id: f.owner_id || null, unit_id: f.unit_id || null, due_date: f.due_date || null });
+        if (!r.ok) return toast.error(r.error);
+        toast("Compromisso atualizado");
+        onSaved({ ...initial, title: f.title.trim(), owner_id: f.owner_id || null, owner: ownerName(f.owner_id), unit: unitName(f.unit_id), due_date: f.due_date || null });
+        return;
+      }
+      if (f.decision) {
+        const r = await createDecision({ meeting_id: meetingId, title: f.title, owner_id: f.owner_id || null, unit_id: f.unit_id || null, due_date: f.due_date || null, agenda_item_id: item?.id ?? null, create_task: true });
+        if (!r.ok) return toast.error(r.error);
+        toast(r.message ?? "Decisão registrada");
+        if (r.data?.task_id) onSaved({ id: r.data.task_id, title: f.title.trim(), owner_id: f.owner_id || null, owner: ownerName(f.owner_id), unit: unitName(f.unit_id), due_date: f.due_date || null, status: "not_started", is_decision: true });
+        else onClose();
+        return;
+      }
+      const r = await createTask({ title: f.title, owner_id: f.owner_id || null, unit_id: f.unit_id || null, due_date: f.due_date || null, meeting_id: meetingId, agenda_item_id: item?.id ?? null, priority: "medium" });
+      if (!r.ok) return toast.error(r.error);
+      toast("Compromisso registrado", { description: `${ownerName(f.owner_id)}${f.due_date ? ` · até ${fmtDate(f.due_date, { day: "2-digit", month: "short" })}` : ""}` });
+      onSaved({ id: r.data!.id, title: f.title.trim(), owner_id: f.owner_id || null, owner: ownerName(f.owner_id), unit: unitName(f.unit_id), due_date: f.due_date || null, status: "not_started", is_decision: false });
+    });
+  }
+
+  function remove() {
+    if (!initial) return;
+    if (!window.confirm("Remover este compromisso?")) return;
+    start(async () => {
+      const r = await deleteTask(initial.id);
+      if (!r.ok) return toast.error(r.error);
+      toast("Compromisso removido");
+      onDeleted(initial.id);
+    });
+  }
+
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/70 p-4 lg:items-center" onClick={onClose}>
-      <div className="w-full max-w-lg rounded-[14px] border border-white/15 bg-ink p-5 text-white fade-up" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between">
-          <div className="t-display text-2xl">Registrar decisão</div>
-          <button onClick={onClose} aria-label="Fechar">
-            <X className="size-5" />
-          </button>
+    <Overlay onClose={onClose} title={editing ? "Editar compromisso" : f.decision ? "Registrar decisão" : "Novo compromisso"} subtitle={item ? `Pauta: ${item.title}` : null}>
+      <div className="mt-4 space-y-3">
+        <div>
+          <Label className="text-white/60">{f.decision ? "Decisão / o que será feito *" : "O que será feito *"}</Label>
+          <Input autoFocus value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} className="border-white/20 bg-primary text-white" placeholder="Verbo + entrega: ex. Enviar proposta da Heineken revisada" />
         </div>
-        {item ? <div className="mt-1 text-xs text-white/50">Pauta: {item.title}</div> : null}
-        <div className="mt-4 space-y-3">
+        <div className="grid grid-cols-2 gap-3">
           <div>
-            <Label className="text-white/60">Decisão *</Label>
-            <Input autoFocus value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} className="border-white/20 bg-primary text-white" />
+            <Label className="text-white/60">Responsável</Label>
+            <Select value={f.owner_id} onChange={(e) => setF({ ...f, owner_id: e.target.value })} className="border-white/20 bg-primary text-white">
+              <option value="">—</option>
+              {profiles.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </Select>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <Label className="text-white/60">Responsável</Label>
-              <Select value={f.owner_id} onChange={(e) => setF({ ...f, owner_id: e.target.value })} className="border-white/20 bg-primary text-white">
-                <option value="">—</option>
-                {profiles.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div>
-              <Label className="text-white/60">Prazo</Label>
-              <Input type="date" value={f.due_date} onChange={(e) => setF({ ...f, due_date: e.target.value })} className="border-white/20 bg-primary text-white" />
-            </div>
-            <div className="col-span-2">
-              <Label className="text-white/60">Unidade</Label>
-              <Select value={f.unit_id} onChange={(e) => setF({ ...f, unit_id: e.target.value })} className="border-white/20 bg-primary text-white">
-                <option value="">Grupo</option>
-                {units.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name}
-                  </option>
-                ))}
-              </Select>
-            </div>
+          <div>
+            <Label className="text-white/60">Unidade</Label>
+            <Select value={f.unit_id} onChange={(e) => setF({ ...f, unit_id: e.target.value })} className="border-white/20 bg-primary text-white">
+              <option value="">Grupo</option>
+              {units.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </Select>
           </div>
+        </div>
+        <div>
+          <Label className="text-white/60">Prazo</Label>
+          <div className="mb-2 flex flex-wrap gap-1.5">
+            {presets.map((p) => (
+              <button key={p.date} type="button" onClick={() => setF({ ...f, due_date: p.date })} className={cn("rounded-full border px-3 py-1 text-[11px] font-bold", f.due_date === p.date ? "border-green bg-green text-white" : "border-white/20 text-white/70 hover:bg-white/10")}>
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <Input type="date" value={f.due_date} onChange={(e) => setF({ ...f, due_date: e.target.value })} className="border-white/20 bg-primary text-white" />
+        </div>
+        {!editing ? (
           <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" className="size-4 accent-[#2563eb]" checked={f.create_task} onChange={(e) => setF({ ...f, create_task: e.target.checked })} /> Gerar tarefa para o responsável
+            <input type="checkbox" className="size-4 accent-[#2563eb]" checked={f.decision} onChange={(e) => setF({ ...f, decision: e.target.checked })} /> Registrar também como decisão do COMEX
           </label>
-          <button
-            disabled={pending || f.title.trim().length < 3}
-            className="w-full rounded-[10px] bg-green py-3 text-[12px] font-bold text-white disabled:opacity-50"
-            onClick={() =>
-              start(async () => {
-                const r = await createDecision({ meeting_id: meetingId, title: f.title, owner_id: f.owner_id || null, unit_id: f.unit_id || null, due_date: f.due_date || null, agenda_item_id: item?.id ?? null, create_task: f.create_task });
-                if (r.ok) {
-                  toast(r.message ?? "Decisão registrada");
-                  onCreated({ id: r.data!.id, title: f.title, owner: profiles.find((p) => p.id === f.owner_id)?.name ?? null, due_date: f.due_date || null });
-                } else toast.error(r.error);
-              })
-            }
-          >
-            {pending ? "Salvando…" : "Registrar decisão"}
+        ) : null}
+        <div className="flex gap-2">
+          {editing ? (
+            <button type="button" onClick={remove} disabled={pending} className="inline-flex h-11 items-center gap-1 rounded-[10px] border border-white/15 px-3 text-[12px] font-bold text-white/60 hover:border-[#f06a55]/60 hover:text-[#ff8a75] disabled:opacity-50" aria-label="Remover">
+              <Trash2 className="size-4" />
+            </button>
+          ) : null}
+          <button disabled={pending || f.title.trim().length < 3} className="h-11 flex-1 rounded-[10px] bg-green text-[12px] font-bold text-white disabled:opacity-50" onClick={save}>
+            {pending ? "Salvando…" : editing ? "Salvar" : f.decision ? "Registrar decisão e compromisso" : "Registrar compromisso"}
           </button>
         </div>
+        {!f.owner_id ? <p className="text-[11px] text-amber">Sem responsável, ninguém será cobrado — escolha alguém.</p> : null}
       </div>
-    </div>
+    </Overlay>
   );
 }

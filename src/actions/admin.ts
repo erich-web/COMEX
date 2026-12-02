@@ -46,6 +46,7 @@ const profilePatch = z.object({
   is_active: z.boolean().optional(),
   full_name: z.string().trim().min(2).optional(),
   short_name: optionalText(40).optional(),
+  phone: optionalText(40).optional(),
 });
 
 export async function updateProfileAdmin(id: string, input: z.input<typeof profilePatch>): Promise<ActionResult> {
