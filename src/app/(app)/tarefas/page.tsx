@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { Plus, CheckSquare } from "lucide-react";
 import { requireMember } from "@/lib/auth";
-import { getMyTasks, taskStats } from "@/lib/queries";
+import { getMyTasks, getNextMeeting, taskStats } from "@/lib/queries";
 import { todaySP } from "@/lib/dates";
 import { PageHeader, Container } from "@/components/app/page-header";
 import { EmptyState, Stat } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/button";
-import { TaskListItem } from "@/components/app/task-item";
+import { SelectableTaskList } from "@/components/app/task-list";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Compromissos" };
@@ -25,7 +25,7 @@ export default async function TarefasPage({ searchParams }: PageProps<"/tarefas"
   const f = (typeof sp.f === "string" ? sp.f : "open") as (typeof FILTERS)[number]["key"];
   const s = await requireMember();
   const today = todaySP();
-  const all = await getMyTasks(s.profile.id);
+  const [all, nextMeeting] = await Promise.all([getMyTasks(s.profile.id), getNextMeeting()]);
   const mine = all.filter((t) => t.owner_id === s.profile.id);
   const st = taskStats(mine, today);
   const list =
@@ -63,11 +63,7 @@ export default async function TarefasPage({ searchParams }: PageProps<"/tarefas"
         {list.length === 0 ? (
           <EmptyState title={f === "late" ? "Nenhuma tarefa atrasada" : "Nada por aqui"} description={f === "open" ? "Suas tarefas do COMEX aparecem aqui. Crie uma ou aguarde as decisões da próxima reunião." : undefined} icon={<CheckSquare />} />
         ) : (
-          <div className="divide-y divide-surface-2 overflow-hidden rounded-[14px] border border-line bg-surface">
-            {list.map((t) => (
-              <TaskListItem key={t.id} task={t} today={today} showOwner={f === "created"} />
-            ))}
-          </div>
+          <SelectableTaskList tasks={list} today={today} showOwner={f === "created"} nextMeetingDate={nextMeeting?.series_date ?? null} />
         )}
       </Container>
     </div>

@@ -2,12 +2,12 @@ import Link from "next/link";
 import { Plus } from "lucide-react";
 import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { getProfiles, getUnits, type TaskRow } from "@/lib/queries";
+import { getNextMeeting, getProfiles, getUnits, type TaskRow } from "@/lib/queries";
 import { todaySP } from "@/lib/dates";
 import { PageHeader, Container } from "@/components/app/page-header";
 import { EmptyState, Select } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/button";
-import { TaskListItem } from "@/components/app/task-item";
+import { SelectableTaskList } from "@/components/app/task-list";
 import { cn } from "@/lib/utils";
 import { AccountabilityByPerson } from "../accountability";
 
@@ -21,7 +21,7 @@ export default async function AdminTarefasPage({ searchParams }: PageProps<"/adm
   await requireAdmin();
   const supabase = await createClient();
   const today = todaySP();
-  const [profiles, units] = await Promise.all([getProfiles(), getUnits()]);
+  const [profiles, units, nextMeeting] = await Promise.all([getProfiles(), getUnits(), getNextMeeting()]);
   let q = supabase.from("tasks").select("*, owner:profiles!tasks_owner_id_fkey(id,short_name,full_name), unit:business_units(id,name)").is("deleted_at", null).order("due_date", { ascending: true, nullsFirst: false }).limit(500);
   if (owner === "none") q = q.is("owner_id", null);
   else if (owner) q = q.eq("owner_id", owner);
@@ -90,16 +90,7 @@ export default async function AdminTarefasPage({ searchParams }: PageProps<"/adm
       </PageHeader>
       <Container className="space-y-4 py-4">
         {f === "open" && !owner && !unit ? <AccountabilityByPerson /> : null}
-        <div className="mb-2 text-xs text-mute">{list.length} compromisso(s)</div>
-        {list.length === 0 ? (
-          <EmptyState title="Nada aqui" />
-        ) : (
-          <div className="divide-y divide-surface-2 overflow-hidden rounded-[14px] border border-line bg-surface">
-            {list.map((t) => (
-              <TaskListItem key={t.id} task={t} today={today} showOwner />
-            ))}
-          </div>
-        )}
+        {list.length === 0 ? <EmptyState title="Nada aqui" /> : <SelectableTaskList tasks={list} today={today} showOwner nextMeetingDate={nextMeeting?.series_date ?? null} />}
       </Container>
     </div>
   );

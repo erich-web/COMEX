@@ -7,7 +7,7 @@ import { todaySP } from "@/lib/dates";
 import { PageHeader, Container } from "@/components/app/page-header";
 import { Badge, Card, EmptyState } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/button";
-import { TaskListItem } from "@/components/app/task-item";
+import { SelectableTaskList } from "@/components/app/task-list";
 import type { TaskRow } from "@/lib/queries";
 import { MEETING_STATUS_LABELS, CATEGORY_LABELS } from "@/lib/constants";
 import { fmtDate, fmtDateTime, fmtTime } from "@/lib/format";
@@ -131,11 +131,7 @@ export default async function ReuniaoPage({ params }: PageProps<"/atas/[id]">) {
             <div className="section-label mb-2">
               Compromissos · {doneTasks.length}/{tasks!.length} concluídas
             </div>
-            <div className="divide-y divide-surface-2 overflow-hidden rounded-[14px] border border-line bg-surface">
-              {[...openTasks, ...doneTasks].map((t) => (
-                <TaskListItem key={t.id} task={t as TaskRow} today={today} showOwner quick={t.owner_id === s.profile.id || s.isAdmin} />
-              ))}
-            </div>
+            <SelectableTaskList tasks={[...openTasks, ...doneTasks] as TaskRow[]} today={today} showOwner selectable={s.isAdmin} quickFor={{ profileId: s.profile.id, isAdmin: s.isAdmin }} countLabel={false} />
           </section>
         ) : null}
       </Container>

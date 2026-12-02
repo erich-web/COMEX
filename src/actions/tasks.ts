@@ -130,6 +130,36 @@ export async function reviewTaskInMeeting(input: z.input<typeof reviewSchema>): 
   return { ok: true, data: { status: patch.status ?? (task.status as TaskStatus), due_date: patch.due_date !== undefined ? patch.due_date : task.due_date } };
 }
 
+const bulkSchema = z.object({
+  ids: z.array(z.string().uuid()).min(1, "Selecione ao menos um compromisso.").max(200),
+  status: statusEnum.optional(),
+  /** omitido = não mexe; null = remove o prazo; 'YYYY-MM-DD' = novo prazo */
+  due_date: z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida."), z.null()]).optional(),
+});
+
+/**
+ * Ação em massa na lista (concluir, cancelar, adiar). A RLS decide linha a linha o que o usuário pode
+ * alterar (suas tarefas, as que criou, as que lhe foram atribuídas; admin altera todas) — o retorno
+ * informa quantas de fato mudaram.
+ */
+export async function bulkUpdateTasks(input: z.input<typeof bulkSchema>): Promise<ActionResult<{ updated: number; skipped: number }>> {
+  await requireMember();
+  const parsed = bulkSchema.safeParse(input);
+  if (!parsed.success) return fromZod(parsed.error);
+  const { ids, status, due_date } = parsed.data;
+  const patch: { status?: TaskStatus; due_date?: string | null } = {};
+  if (status) patch.status = status;
+  if (due_date !== undefined) patch.due_date = due_date;
+  if (!Object.keys(patch).length) return fail("Nada para alterar.");
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("tasks").update(patch).in("id", ids).is("deleted_at", null).select("id");
+  if (error) return fail(msg(error));
+  const updated = data?.length ?? 0;
+  revalidateTasks();
+  for (const id of data ?? []) revalidatePath(`/tarefas/${id.id}`);
+  return { ok: true, data: { updated, skipped: ids.length - updated } };
+}
+
 export async function completeTaskWithEvidence(id: string, input: { note?: string; evidence_url?: string; evidence_path?: string }): Promise<ActionResult> {
   const s = await requireMember();
   const supabase = await createClient();

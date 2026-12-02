@@ -10,6 +10,7 @@ App: https://comex-omega.vercel.app · Repositório: github.com/erich-web/COMEX 
 
 ## 2. Compromissos (tarefas)
 - **Check na própria lista** (01/12): o círculo à esquerda de cada compromisso conclui em um toque; outro toque reabre. O botão "Status" continua para em andamento / aguardando / bloqueada, com comentário.
+- **Seleção em massa** (01/12): botão **Selecionar** no topo das listas (Compromissos, Organização → Compromissos e compromissos de uma reunião) → marque vários (ou "Todas abertas") → barra inferior com **Concluir**, **Adiar p/ COMEX** (prazo = próxima reunião, só para os em aberto) e **Cancelar** (pede confirmação). Cada pessoa só altera o que pode (suas tarefas, as que criou ou recebeu; admin altera todas) — o aviso informa quantas mudaram.
 - Status com cor e rótulo em todas as listas; **troca de status em um toque** (botão "Status" na própria lista) com comentário opcional e "Marcar como concluída".
 - No detalhe: faixa **Concluída / Bloqueada / X dias de atraso** e **linha do tempo** das mudanças (quem mudou, quando).
 - **Lembrete por e-mail a cada 3 dias** (editável em IA e e-mails) para quem tem pendências, com atrasados em destaque e link direto.
