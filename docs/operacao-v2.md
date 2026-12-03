@@ -39,6 +39,11 @@ Cada pessoa pode desligar os e-mails em **Perfil → E-mails do COMEX**.
 
 **Perfis unificados.** Felipe e Luiz tinham dois perfis cada (um nunca usado); os compromissos e unidades foram reunidos no perfil que eles usam e os nomes curtos passaram a ser Felipe, Luiz, João, Isabela, Bruno e Marília.
 
+## 5c. Toda decisão vira compromisso (02/12/2026)
+Garantido no banco (gatilho na tabela de decisões), venha a decisão do **modo reunião**, do **editor de ata** ("Registrar decisão") ou da **"Estruturar com IA"**: ao registrar, nasce o compromisso vinculado com o mesmo responsável, prazo e unidade, e o responsável recebe a notificação. A caixa "Gerar tarefa" do editor de ata deixou de existir e a estruturação por IA não exige mais responsável identificado — **decisão sem responsável vira compromisso "sem responsável"** (filtro em Organização → Compromissos → Responsável: sem responsável) para você atribuir. Excluir uma decisão remove junto o compromisso que nasceu dela e ainda estava em aberto; remover o compromisso de uma decisão remove a decisão. Verificado em 02/12: as 39 decisões de 14/10 a 25/11 já tinham compromisso.
+
+**Linha do tempo das tarefas** (quem mudou status, responsável e prazo, quando): o registro estava parado desde 01/12 por causa de um gatilho desabilitado; voltou a funcionar em 02/12.
+
 ## 6. Atas (arquivo do Wesley)
 - Em **Organização → reunião → Ata**: **enviar o PDF/Word** ou **colar o link do OneDrive/Drive** → o texto é extraído e entra na ata (pesquisável, lido pelo agente, mostrado no modo reunião).
 - **"Estruturar com IA"** propõe resumo executivo, decisões e compromissos (com responsável e prazo) — você marca o que está certo e registra; decisões com responsável geram tarefa.

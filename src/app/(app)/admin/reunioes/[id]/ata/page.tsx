@@ -15,7 +15,7 @@ export default async function AtaPage({ params }: PageProps<"/admin/reunioes/[id
   const supabase = await createClient();
   const [{ data: m }, { data: decisions }, { data: items }, profiles, units] = await Promise.all([
     supabase.from("meetings").select("*, minutes:meeting_minutes(*)").eq("id", id).maybeSingle(),
-    supabase.from("meeting_decisions").select("*, owner:profiles!meeting_decisions_owner_id_fkey(short_name), task:tasks(id,status)").eq("meeting_id", id).order("created_at"),
+    supabase.from("meeting_decisions").select("*, owner:profiles!meeting_decisions_owner_id_fkey(short_name), task:tasks(id,status,deleted_at)").eq("meeting_id", id).order("created_at"),
     supabase.from("agenda_items").select("id,title,category,presenter:profiles!agenda_items_presenter_id_fkey(short_name),author:profiles!agenda_items_submitted_by_fkey(short_name)").eq("meeting_id", id).in("status", ["scheduled", "discussed"]).order("sort_order"),
     getProfiles(),
     getUnits(),
@@ -51,7 +51,7 @@ export default async function AtaPage({ params }: PageProps<"/admin/reunioes/[id
         />
         <DecisionsPanel
           meetingId={id}
-          decisions={(decisions ?? []).map((d) => ({ id: d.id, title: d.title, description: d.description, owner: d.owner?.short_name ?? null, due_date: d.due_date, task: d.task?.[0] ?? null }))}
+          decisions={(decisions ?? []).map((d) => ({ id: d.id, title: d.title, description: d.description, owner: d.owner?.short_name ?? null, due_date: d.due_date, task: d.task?.find((t) => !t.deleted_at) ?? null }))}
           items={(items ?? []).map((i) => ({ id: i.id, title: i.title }))}
           profiles={people}
           units={unitList}

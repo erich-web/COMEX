@@ -13,6 +13,11 @@ import { MEETING_STATUS_LABELS, CATEGORY_LABELS } from "@/lib/constants";
 import { fmtDate, fmtDateTime, fmtTime } from "@/lib/format";
 import { PrintButton } from "./print-button";
 
+/** compromisso vivo de uma decisão (ignora os removidos) */
+function liveTask<T extends { deleted_at: string | null }>(tasks: T[] | null | undefined) {
+  return tasks?.find((t) => !t.deleted_at) ?? null;
+}
+
 export default async function ReuniaoPage({ params }: PageProps<"/atas/[id]">) {
   const { id } = await params;
   const s = await requireMember();
@@ -21,7 +26,7 @@ export default async function ReuniaoPage({ params }: PageProps<"/atas/[id]">) {
   if (!m) notFound();
   const today = todaySP();
   const [{ data: decisions }, { data: tasks }, { data: items }, { data: participants }] = await Promise.all([
-    supabase.from("meeting_decisions").select("*, owner:profiles!meeting_decisions_owner_id_fkey(short_name,full_name), unit:business_units(name), task:tasks(id,status)").eq("meeting_id", id).order("created_at"),
+    supabase.from("meeting_decisions").select("*, owner:profiles!meeting_decisions_owner_id_fkey(short_name,full_name), unit:business_units(name), task:tasks(id,status,deleted_at)").eq("meeting_id", id).order("created_at"),
     supabase.from("tasks").select("*, owner:profiles!tasks_owner_id_fkey(id,short_name,full_name), unit:business_units(id,name)").eq("meeting_id", id).is("deleted_at", null).order("status").order("due_date", { ascending: true, nullsFirst: false }),
     supabase.from("agenda_items").select("id,title,category,presenter:profiles!agenda_items_presenter_id_fkey(short_name),author:profiles!agenda_items_submitted_by_fkey(short_name)").eq("meeting_id", id).in("status", ["scheduled", "discussed"]).is("deleted_at", null).order("sort_order"),
     supabase.from("meeting_participants").select("profile:profiles(short_name,full_name)").eq("meeting_id", id),
@@ -97,12 +102,12 @@ export default async function ReuniaoPage({ params }: PageProps<"/atas/[id]">) {
                       {d.unit?.name ? ` · ${d.unit.name}` : ""}
                     </div>
                   </div>
-                  {d.task?.[0] ? (
-                    <Link href={`/tarefas/${d.task[0].id}`}>
-                      <Badge variant={d.task[0].status === "done" ? "green" : "soft"}>{d.task[0].status === "done" ? "Executada" : "Em execução"}</Badge>
+                  {liveTask(d.task) ? (
+                    <Link href={`/tarefas/${liveTask(d.task)!.id}`}>
+                      <Badge variant={liveTask(d.task)!.status === "done" ? "green" : liveTask(d.task)!.status === "cancelled" ? "outline" : "soft"}>{liveTask(d.task)!.status === "done" ? "Executada" : liveTask(d.task)!.status === "cancelled" ? "Cancelada" : "Em execução"}</Badge>
                     </Link>
                   ) : (
-                    <Badge variant="outline">Sem tarefa</Badge>
+                    <Badge variant="outline">Sem compromisso</Badge>
                   )}
                 </div>
               ))}

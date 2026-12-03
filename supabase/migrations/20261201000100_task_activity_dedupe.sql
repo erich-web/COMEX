@@ -1,7 +1,9 @@
 -- Histórico de tarefas registrado em dobro: dois gatilhos (before + after) gravavam a mesma linha em task_activity.
 -- Mantém o gatilho BEFORE (tasks_log), que também cuida de completed_at, e remove o duplicado.
 drop trigger if exists tasks_log_after on public.tasks;
-drop function if exists public.log_task_activity();
+-- cascade: em ambiente novo o gatilho original `tasks_log` (20261013000100) ainda usa esta função.
+-- A migração 20261202000100 recria o registro de histórico (log_task_activity + tasks_log_after).
+drop function if exists public.log_task_activity() cascade;
 
 -- Remove as duplicatas já gravadas (mesma tarefa, ação, valores e instante).
 delete from public.task_activity a

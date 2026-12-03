@@ -1023,7 +1023,8 @@ function CommitmentDialog({ meetingId, item, initial, asDecision, profiles, unit
         return;
       }
       if (f.decision) {
-        const r = await createDecision({ meeting_id: meetingId, title: f.title, owner_id: f.owner_id || null, unit_id: f.unit_id || null, due_date: f.due_date || null, agenda_item_id: item?.id ?? null, create_task: true });
+        // toda decisão vira compromisso (gatilho no banco); task_id volta para o painel "compromissos de hoje"
+        const r = await createDecision({ meeting_id: meetingId, title: f.title, owner_id: f.owner_id || null, unit_id: f.unit_id || null, due_date: f.due_date || null, agenda_item_id: item?.id ?? null });
         if (!r.ok) return toast.error(r.error);
         toast(r.message ?? "Decisão registrada");
         if (r.data?.task_id) onSaved({ id: r.data.task_id, title: f.title.trim(), owner_id: f.owner_id || null, owner: ownerName(f.owner_id), unit: unitName(f.unit_id), due_date: f.due_date || null, status: "not_started", is_decision: true });
@@ -1039,11 +1040,11 @@ function CommitmentDialog({ meetingId, item, initial, asDecision, profiles, unit
 
   function remove() {
     if (!initial) return;
-    if (!window.confirm("Remover este compromisso?")) return;
+    if (!window.confirm(initial.is_decision ? "Remover esta decisão e seu compromisso?" : "Remover este compromisso?")) return;
     start(async () => {
       const r = await deleteTask(initial.id);
       if (!r.ok) return toast.error(r.error);
-      toast("Compromisso removido");
+      toast(r.message ?? "Compromisso removido");
       onDeleted(initial.id);
     });
   }

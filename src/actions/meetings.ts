@@ -131,10 +131,12 @@ const decisionSchema = z.object({
   unit_id: optionalUuid,
   agenda_item_id: optionalUuid,
   due_date: optionalDate,
-  create_task: z.boolean().default(true),
 });
 
-/** Registra decisão e (opcionalmente) a tarefa correspondente — modo reunião. */
+/**
+ * Registra uma decisão do COMEX. Toda decisão vira um compromisso: o gatilho `meeting_decisions_task`
+ * (migração 20261202000100) cria a tarefa vinculada no banco, venha a decisão de onde vier.
+ */
 export async function createDecision(input: z.input<typeof decisionSchema>): Promise<ActionResult<{ id: string; task_id: string | null }>> {
   await requireAdmin();
   const parsed = decisionSchema.safeParse(input);
@@ -149,27 +151,32 @@ export async function createDecision(input: z.input<typeof decisionSchema>): Pro
     p_due: d.due_date,
     p_unit: d.unit_id,
     p_agenda_item: d.agenda_item_id,
-    p_create_task: d.create_task,
   } as unknown as Database["public"]["Functions"]["create_decision_with_task"]["Args"]);
   if (error) return fail(msg(error));
   const decisionId = data as string;
-  let taskId: string | null = null;
-  if (d.create_task) {
-    const { data: t } = await supabase.from("tasks").select("id").eq("decision_id", decisionId).is("deleted_at", null).order("created_at", { ascending: false }).limit(1).maybeSingle();
-    taskId = t?.id ?? null;
-  }
+  const { data: t } = await supabase.from("tasks").select("id").eq("decision_id", decisionId).is("deleted_at", null).order("created_at", { ascending: false }).limit(1).maybeSingle();
   revalidateMeeting(d.meeting_id);
-  revalidatePath("/tarefas");
-  return { ok: true, data: { id: decisionId, task_id: taskId }, message: d.create_task ? "Decisão registrada e compromisso criado." : "Decisão registrada." };
+  revalidateTaskLists();
+  return { ok: true, data: { id: decisionId, task_id: t?.id ?? null }, message: d.owner_id ? "Decisão registrada e compromisso criado." : "Decisão registrada — compromisso criado sem responsável." };
 }
 
+/** Exclui a decisão; o compromisso que nasceu dela e ainda estava em aberto sai junto (gatilho no banco). */
 export async function deleteDecision(id: string, meetingId: string): Promise<ActionResult> {
   await requireAdmin();
   const supabase = await createClient();
+  const { count } = await supabase.from("tasks").select("id", { count: "exact", head: true }).eq("decision_id", id).is("deleted_at", null).not("status", "in", "(done,cancelled)");
   const { error } = await supabase.from("meeting_decisions").delete().eq("id", id);
   if (error) return fail(msg(error));
   revalidateMeeting(meetingId);
-  return { ok: true };
+  revalidateTaskLists();
+  return { ok: true, message: count ? "Decisão e compromisso vinculado removidos." : "Decisão removida." };
+}
+
+function revalidateTaskLists() {
+  revalidatePath("/tarefas");
+  revalidatePath("/admin/tarefas");
+  revalidatePath("/");
+  revalidatePath("/admin");
 }
 
 const minutesSchema = z.object({

@@ -186,13 +186,30 @@ export async function addTaskComment(id: string, body: string): Promise<ActionRe
   return { ok: true };
 }
 
-export async function deleteTask(id: string): Promise<ActionResult> {
+/**
+ * Remove (exclusão lógica) um compromisso. Se ele nasceu de uma decisão do COMEX e era o único compromisso
+ * dela, a decisão sai junto — decisão sem compromisso não existe.
+ */
+export async function deleteTask(id: string): Promise<ActionResult<{ decision_removed: boolean }>> {
   await requireAdmin();
   const supabase = await createClient();
+  const { data: task } = await supabase.from("tasks").select("decision_id,meeting_id").eq("id", id).maybeSingle();
   const { error } = await supabase.from("tasks").update({ deleted_at: new Date().toISOString() }).eq("id", id);
   if (error) return fail(msg(error));
+  let decisionRemoved = false;
+  if (task?.decision_id) {
+    const { count } = await supabase.from("tasks").select("id", { count: "exact", head: true }).eq("decision_id", task.decision_id).is("deleted_at", null);
+    if (!count) {
+      const { error: dErr } = await supabase.from("meeting_decisions").delete().eq("id", task.decision_id);
+      decisionRemoved = !dErr;
+      if (task.meeting_id) {
+        revalidatePath(`/admin/reunioes/${task.meeting_id}/ata`);
+        revalidatePath(`/atas/${task.meeting_id}`);
+      }
+    }
+  }
   revalidateTasks();
-  return { ok: true, message: "Tarefa removida." };
+  return { ok: true, data: { decision_removed: decisionRemoved }, message: decisionRemoved ? "Compromisso e decisão vinculada removidos." : "Tarefa removida." };
 }
 
 /** Vincula responsáveis de tarefas importadas aos perfis pelo nome. */

@@ -127,7 +127,7 @@ export function preComexDigestEmail(d: DigestInput) {
   const decisionsHtml = d.decisions.length
     ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid ${C.line};border-radius:10px;">${d.decisions
         .slice(0, 12)
-        .map((x, i) => `<tr><td style="padding:8px 12px;${i ? `border-top:1px solid ${C.line};` : ""}"><span style="font-weight:600;">${esc(x.title)}</span><div style="font-size:12px;color:${C.mute};margin-top:2px;">${esc(x.owner ?? "sem responsável")}${x.due_date ? ` · até ${esc(fmtDate(x.due_date, { day: "2-digit", month: "short" }))}` : ""} &nbsp;${x.done === true ? pill("Executada", "#dcfce7", C.green) : x.done === false ? pill("Em execução", "#dbeafe", "#1e40af") : pill("Sem tarefa", "#f1f5f9", C.ink2)}</div></td></tr>`)
+        .map((x, i) => `<tr><td style="padding:8px 12px;${i ? `border-top:1px solid ${C.line};` : ""}"><span style="font-weight:600;">${esc(x.title)}</span><div style="font-size:12px;color:${C.mute};margin-top:2px;">${esc(x.owner ?? "sem responsável")}${x.due_date ? ` · até ${esc(fmtDate(x.due_date, { day: "2-digit", month: "short" }))}` : ""} &nbsp;${x.done === true ? pill("Executada", "#dcfce7", C.green) : x.done === false ? pill("Em execução", "#dbeafe", "#1e40af") : pill("Sem compromisso", "#f1f5f9", C.ink2)}</div></td></tr>`)
         .join("")}</table>`
     : `<p style="margin:0;color:${C.mute};">Nenhuma decisão registrada no app para a última reunião.</p>`;
 

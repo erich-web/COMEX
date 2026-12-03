@@ -150,17 +150,20 @@ Regras: só o que está na ata; decisões são o que foi DECIDIDO/APROVADO (não
 
 const applySchema = z.object({
   summary: z.string().trim().max(1200).optional().nullable(),
-  decisions: z.array(z.object({ title: z.string().trim().min(3).max(300), detail: z.string().trim().max(600).nullable().optional(), owner_id: z.string().uuid().nullable().optional(), unit_id: z.string().uuid().nullable().optional(), due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), create_task: z.boolean().default(true) })).max(30).default([]),
+  decisions: z.array(z.object({ title: z.string().trim().min(3).max(300), detail: z.string().trim().max(600).nullable().optional(), owner_id: z.string().uuid().nullable().optional(), unit_id: z.string().uuid().nullable().optional(), due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional() })).max(30).default([]),
   actions: z.array(z.object({ title: z.string().trim().min(3).max(300), owner_id: z.string().uuid().nullable().optional(), owner_text: z.string().trim().max(80).nullable().optional(), unit_id: z.string().uuid().nullable().optional(), due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional() })).max(40).default([]),
 });
 
-/** Registra o que o admin marcou na proposta: decisões (+ tarefa), compromissos e resumo. */
-export async function applyMinutesProposal(meetingId: string, input: z.input<typeof applySchema>): Promise<ActionResult<{ decisions: number; tasks: number }>> {
+/**
+ * Registra o que o admin marcou na proposta: decisões, compromissos e resumo.
+ * Toda decisão vira um compromisso (gatilho no banco) — sem responsável, entra como "sem responsável" para atribuir.
+ */
+export async function applyMinutesProposal(meetingId: string, input: z.input<typeof applySchema>): Promise<ActionResult<{ decisions: number; tasks: number; unassigned: number }>> {
   const s = await requireAdmin();
   const parsed = applySchema.safeParse(input);
   if (!parsed.success) return fail("Dados inválidos.");
   const supabase = await createClient();
-  let decisions = 0, tasks = 0;
+  let decisions = 0, tasks = 0, unassigned = 0;
   for (const d of parsed.data.decisions) {
     const { error } = await supabase.rpc("create_decision_with_task", {
       p_meeting: meetingId,
@@ -170,11 +173,11 @@ export async function applyMinutesProposal(meetingId: string, input: z.input<typ
       p_due: d.due_date ?? null,
       p_unit: d.unit_id ?? null,
       p_agenda_item: null,
-      p_create_task: d.create_task && !!d.owner_id,
     } as unknown as Database["public"]["Functions"]["create_decision_with_task"]["Args"]);
     if (!error) {
       decisions++;
-      if (d.create_task && d.owner_id) tasks++;
+      tasks++;
+      if (!d.owner_id) unassigned++;
     }
   }
   for (const a of parsed.data.actions) {
@@ -196,5 +199,8 @@ export async function applyMinutesProposal(meetingId: string, input: z.input<typ
   revalidateMinutes(meetingId);
   revalidatePath("/tarefas");
   revalidatePath("/admin/tarefas");
-  return { ok: true, data: { decisions, tasks }, message: `${decisions} decisão(ões) e ${tasks} compromisso(s) registrados.` };
+  const actionsCount = tasks - decisions;
+  const parts = [decisions ? `${decisions} decisão(ões), cada uma com seu compromisso` : null, actionsCount ? `${actionsCount} compromisso(s) da tabela de atividades` : null].filter(Boolean);
+  const tail = unassigned ? ` ${unassigned} sem responsável — atribua em Organização → Compromissos.` : "";
+  return { ok: true, data: { decisions, tasks, unassigned }, message: `${parts.length ? parts.join(" e ") : "Resumo"} registrado(s).${tail}` };
 }

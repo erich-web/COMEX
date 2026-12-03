@@ -20,7 +20,8 @@ type D = { id: string; title: string; description: string | null; owner: string 
 export function DecisionsPanel({ meetingId, decisions, items, profiles, units }: { meetingId: string; decisions: D[]; items: { id: string; title: string }[]; profiles: { id: string; name: string }[]; units: { id: string; name: string }[] }) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [f, setF] = useState({ title: "", description: "", owner_id: "", unit_id: "", agenda_item_id: "", due_date: "", create_task: true });
+  const blank = { title: "", description: "", owner_id: "", unit_id: "", agenda_item_id: "", due_date: "" };
+  const [f, setF] = useState(blank);
   return (
     <Card className="space-y-3">
       <div className="section-label">Decisões e responsáveis</div>
@@ -38,12 +39,25 @@ export function DecisionsPanel({ meetingId, decisions, items, profiles, units }:
               </div>
               {d.task ? (
                 <Link href={`/tarefas/${d.task.id}`}>
-                  <Badge variant={d.task.status === "done" ? "green" : "soft"}>{d.task.status === "done" ? "Executada" : "Tarefa"}</Badge>
+                  <Badge variant={d.task.status === "done" ? "green" : d.task.status === "cancelled" ? "outline" : "soft"}>{d.task.status === "done" ? "Executada" : d.task.status === "cancelled" ? "Cancelada" : "Compromisso"}</Badge>
                 </Link>
               ) : (
-                <Badge variant="outline">Sem tarefa</Badge>
+                <Badge variant="outline">Sem compromisso</Badge>
               )}
-              <button className="p-1 text-mute hover:text-alert" aria-label="Excluir decisão" onClick={() => start(async () => { const r = await deleteDecision(d.id, meetingId); r.ok ? router.refresh() : toast.error(r.error); })}>
+              <button
+                className="p-1 text-mute hover:text-alert"
+                aria-label="Excluir decisão"
+                onClick={() => {
+                  if (!window.confirm(d.task && d.task.status !== "done" && d.task.status !== "cancelled" ? "Excluir esta decisão? O compromisso vinculado, ainda em aberto, sai junto." : "Excluir esta decisão?")) return;
+                  start(async () => {
+                    const r = await deleteDecision(d.id, meetingId);
+                    if (r.ok) {
+                      toast(r.message ?? "Decisão removida");
+                      router.refresh();
+                    } else toast.error(r.error);
+                  });
+                }}
+              >
                 <Trash2 className="size-4" />
               </button>
             </li>
@@ -86,9 +100,9 @@ export function DecisionsPanel({ meetingId, decisions, items, profiles, units }:
               </option>
             ))}
           </Select>
-          <label className="col-span-2 flex items-center gap-2 text-sm">
-            <input type="checkbox" className="size-4 accent-[#2563eb]" checked={f.create_task} onChange={(e) => setF({ ...f, create_task: e.target.checked })} /> Gerar tarefa para o responsável
-          </label>
+          <p className={cn("col-span-2 text-[12px]", f.owner_id ? "text-mute" : "text-amber")}>
+            {f.owner_id ? "Toda decisão vira um compromisso para o responsável, com este prazo." : "Toda decisão vira um compromisso. Sem responsável, ele fica em “sem responsável” em Organização → Compromissos até você atribuir."}
+          </p>
         </div>
         <Button
           variant="green"
@@ -101,7 +115,7 @@ export function DecisionsPanel({ meetingId, decisions, items, profiles, units }:
               const r = await createDecision({ meeting_id: meetingId, ...f, owner_id: f.owner_id || null, unit_id: f.unit_id || null, agenda_item_id: f.agenda_item_id || null, due_date: f.due_date || null });
               if (r.ok) {
                 toast(r.message ?? "Registrada");
-                setF({ title: "", description: "", owner_id: "", unit_id: "", agenda_item_id: "", due_date: "", create_task: true });
+                setF(blank);
                 router.refresh();
               } else toast.error(r.error);
             })
@@ -324,8 +338,8 @@ function ProposalSheet({ meetingId, proposal, profiles, units, onClose, onApplie
           ) : null}
           <div>
             <div className="section-label mb-2">Decisões · {nDec} selecionadas</div>
-            {dec.length ? <ul className="space-y-2">{dec.map((r, i) => <RowEditor key={i} r={r} i={i} list={dec} set={setDec} profiles={profiles} units={units} />)}</ul> : <p className="text-sm text-mute">Nenhuma decisão identificada.</p>}
-            <Hint>Decisão com responsável cadastrado gera uma tarefa automaticamente.</Hint>
+            {dec.length ? <ul className="space-y-2">{dec.map((r, i) => <RowEditor key={i} r={r} i={i} list={dec} set={setDec} profiles={profiles} units={units} warnOwner />)}</ul> : <p className="text-sm text-mute">Nenhuma decisão identificada.</p>}
+            <Hint>Toda decisão registrada vira um compromisso. Defina o responsável para ele entrar na cobrança da pessoa; sem responsável, fica em “sem responsável” em Organização → Compromissos.</Hint>
           </div>
           <div>
             <div className="section-label mb-2">Compromissos (tabela de atividades) · {nAct} selecionados</div>
@@ -347,7 +361,7 @@ function ProposalSheet({ meetingId, proposal, profiles, units, onClose, onApplie
               start(async () => {
                 const r = await applyMinutesProposal(meetingId, {
                   summary: useSummary ? summary : null,
-                  decisions: dec.filter((d) => d.on).map((d) => ({ title: d.title, detail: d.detail || null, owner_id: d.owner_id || null, unit_id: d.unit_id || null, due_date: d.due_date || null, create_task: true })),
+                  decisions: dec.filter((d) => d.on).map((d) => ({ title: d.title, detail: d.detail || null, owner_id: d.owner_id || null, unit_id: d.unit_id || null, due_date: d.due_date || null })),
                   actions: act.filter((a) => a.on).map((a) => ({ title: a.title, owner_id: a.owner_id || null, owner_text: a.owner_text || null, unit_id: a.unit_id || null, due_date: a.due_date || null })),
                 });
                 if (r.ok) {
@@ -366,9 +380,9 @@ function ProposalSheet({ meetingId, proposal, profiles, units, onClose, onApplie
   );
 }
 
-function RowEditor({ r, i, list, set, profiles, units }: { r: Row; i: number; list: Row[]; set: (l: Row[]) => void; profiles: Person[]; units: Unit[] }) {
+function RowEditor({ r, i, list, set, profiles, units, warnOwner = false }: { r: Row; i: number; list: Row[]; set: (l: Row[]) => void; profiles: Person[]; units: Unit[]; /** decisões: avisa quando ficar sem responsável */ warnOwner?: boolean }) {
   return (
-    <li className={cn("space-y-2 rounded-[10px] border p-3", r.on ? "border-line bg-surface" : "border-line bg-bg opacity-60")}>
+    <li className={cn("space-y-2 rounded-[10px] border p-3", r.on ? (warnOwner && !r.owner_id ? "border-amber/60 bg-amber-soft/30" : "border-line bg-surface") : "border-line bg-bg opacity-60")}>
       <label className="flex items-start gap-2">
         <input type="checkbox" className="mt-1 size-4 accent-[#2563eb]" checked={r.on} onChange={(e) => set(list.map((x, k) => (k === i ? { ...x, on: e.target.checked } : x)))} />
         <Input value={r.title} onChange={(e) => set(list.map((x, k) => (k === i ? { ...x, title: e.target.value } : x)))} className="h-9 text-[13px]" />
@@ -393,6 +407,7 @@ function RowEditor({ r, i, list, set, profiles, units }: { r: Row; i: number; li
         </Select>
       </div>
       {r.detail ? <p className="pl-6 text-[12px] text-mute">{r.detail}</p> : null}
+      {warnOwner && r.on && !r.owner_id ? <p className="pl-6 text-[12px] font-medium text-amber">Sem responsável — o compromisso será criado para atribuir depois.</p> : null}
     </li>
   );
 }
