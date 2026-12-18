@@ -673,6 +673,30 @@ export type Database = {
           },
         ]
       }
+      gestao_docs: {
+        Row: {
+          colecao: string
+          data: Json
+          id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          colecao: string
+          data: Json
+          id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          colecao?: string
+          data?: Json
+          id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       growth_experiments: {
         Row: {
           actual_result: string | null
