@@ -1,53 +1,62 @@
 "use client";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-import { useMemo, useState, useTransition } from "react";
+import { Fragment, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, ChevronRight, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Plus, Trash2 } from "lucide-react";
 import { deleteGestaoDoc, saveGestaoDoc } from "@/actions/gestao";
 import { toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
-import { MESES, entsFn, grupoFn, iso, kpiFn, mondayOf, planoFn, semanasFn } from "@/lib/gestao/calc";
+import {
+  BONUS_PCT, CAT_NOME, CATS, CUSTO, DRE, MESES, UNIDADES, bonusFn, desviosFn, importarFn, iso, modeloFn, mondayOf, pedeComentario,
+  semanasFn, serie, somarFn, statusFn, total, ultimoFechado, type Cen, type Empresa,
+} from "@/lib/gestao/calc";
 
 type Row = Record<string, any>;
 export type Docs = { premissas: Row[]; iniciativas: Row[]; real_mes: Row[]; real_sem: Row[] };
-type Tab = "geral" | "unidades" | "lancar" | "ajustes";
+type Tab = "geral" | "dre" | "caixa" | "semanas" | "lancar" | "ajustes";
 
-const UNIDADES: [string, string][] = [
-  ["campos", "Campos"], ["amauri", "Amauri"], ["mamma", "Mamma Gorda"], ["nami", "NAMI"], ["bambam", "Bam Bam"], ["casa_amauri", "Casa Amauri e Quintal"], ["catering", "Catering"],
-];
-const EMPRESAS: [string, string][] = [...UNIDADES, ["properties", "Properties"], ["empreendimentos", "Empreendimentos"], ["holding", "Holding"]];
-const NOME = Object.fromEntries(EMPRESAS) as Record<string, string>;
+const NOMES: Record<string, string> = {
+  grupo: "Grupo consolidado", restaurantes: "Restaurantes e eventos", campos: "Mercearia Campos", amauri: "Mercearia Amauri", mamma: "Mamma Gorda", nami: "NAMI",
+  bambam: "Bam Bam Café", casa_amauri: "Casa Amauri e Quintal", catering: "RPE Catering", properties: "RPE Properties", empreendimentos: "RPE Empreendimentos", holding: "RPE Holding",
+};
+const EMPRESAS = ["campos", "amauri", "mamma", "nami", "bambam", "casa_amauri", "catering", "properties", "empreendimentos", "holding"];
+const VISOES = ["grupo", "restaurantes", ...EMPRESAS];
 const MES_LONGO = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 
 /* ---------- formatação ---------- */
 const nf = (d: number) => new Intl.NumberFormat("pt-BR", { maximumFractionDigits: d, minimumFractionDigits: d });
 function brl(v: number | null | undefined) {
   if (v == null || !Number.isFinite(v)) return "—";
-  const a = Math.abs(v);
-  if (a >= 1e6) return `R$ ${nf(1).format(v / 1e6)} mi`;
-  if (a >= 1e3) return `R$ ${nf(0).format(v / 1e3)} mil`;
-  return `R$ ${nf(0).format(v)}`;
+  const a = Math.abs(v), s = v < 0 ? "−" : "";
+  if (a >= 1e6) return `${s}R$ ${nf(1).format(a / 1e6)} mi`;
+  if (a >= 1e3) return `${s}R$ ${nf(0).format(a / 1e3)} mil`;
+  return `${s}R$ ${nf(0).format(a)}`;
 }
-const pct = (v: number | null | undefined) => (v == null || !Number.isFinite(v) ? "—" : `${nf(1).format(v * 100)}%`);
+const mil = (v: number | null | undefined) => (v == null || !Number.isFinite(v) ? "—" : Math.abs(v) < 500 ? "0" : `${v < 0 ? "−" : ""}${nf(0).format(Math.abs(v) / 1000)}`);
+const pct = (v: number | null | undefined, d = 1) => (v == null || !Number.isFinite(v) ? "—" : `${v < 0 ? "−" : ""}${nf(d).format(Math.abs(v) * 100)}%`);
+const pp = (v: number | null | undefined) => (v == null || !Number.isFinite(v) ? "—" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${nf(1).format(Math.abs(v) * 100)}`);
 function toNum(s: string): number | null {
   let t = String(s ?? "").trim().replace(/\s|R\$/g, "");
   if (!t) return null;
   if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
-  else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
+  else if (/^-?\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
   const n = Number(t);
   return Number.isFinite(n) ? n : null;
 }
 const show = (v: unknown) => (v == null || v === "" ? "" : typeof v === "number" ? nf(Number.isInteger(v) ? 0 : 2).format(v) : String(v));
 
 /* ---------- peças visuais ---------- */
-function Card({ title, action, children, className }: { title?: string; action?: React.ReactNode; children: React.ReactNode; className?: string }) {
+function Card({ title, sub, action, children, className, flush }: { title?: string; sub?: string; action?: React.ReactNode; children: React.ReactNode; className?: string; flush?: boolean }) {
   return (
-    <section className={cn("rounded-[20px] bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] sm:p-6", className)}>
+    <section className={cn("rounded-[20px] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]", flush ? "py-5 sm:py-6" : "p-5 sm:p-6", className)}>
       {title ? (
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-[#1d1d1f]">{title}</h2>
+        <div className={cn("mb-4 flex flex-wrap items-center justify-between gap-3", flush && "px-5 sm:px-6")}>
+          <div>
+            <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-[#1d1d1f]">{title}</h2>
+            {sub ? <p className="mt-0.5 text-[13px] text-[#86868b]">{sub}</p> : null}
+          </div>
           {action}
         </div>
       ) : null}
@@ -60,7 +69,7 @@ function Stat({ label, value, sub, tone }: { label: string; value: string; sub?:
   return (
     <div className="rounded-[20px] bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
       <div className="text-[13px] text-[#86868b]">{label}</div>
-      <div className={cn("mt-1 text-[28px] font-semibold tracking-[-0.02em] tabular-nums sm:text-[32px]", tone === "bad" ? "text-[#ff3b30]" : "text-[#1d1d1f]")}>{value}</div>
+      <div className={cn("mt-1 text-[26px] font-semibold tracking-[-0.02em] tabular-nums sm:text-[30px]", tone === "bad" ? "text-[#ff3b30]" : tone === "ok" ? "text-[#248a3d]" : "text-[#1d1d1f]")}>{value}</div>
       {sub ? <div className="mt-0.5 text-[13px] text-[#86868b]">{sub}</div> : null}
     </div>
   );
@@ -77,13 +86,33 @@ function Segmented<T extends string>({ value, onChange, options, small }: { valu
           onClick={() => onChange(v)}
           className={cn(
             "shrink-0 rounded-full font-medium transition-all",
-            small ? "px-3 py-1.5 text-[13px]" : "px-4 py-2 text-[14px] sm:px-5",
+            small ? "px-3 py-1.5 text-[13px]" : "px-4 py-2 text-[14px]",
             value === v ? "bg-white text-[#1d1d1f] shadow-[0_1px_3px_rgba(0,0,0,0.12)]" : "text-[#6e6e73] hover:text-[#1d1d1f]",
           )}
         >
           {l}
         </button>
       ))}
+    </div>
+  );
+}
+
+function Seletor({ value, onChange, opcoes = VISOES }: { value: string; onChange: (v: string) => void; opcoes?: string[] }) {
+  return (
+    <div className="relative inline-block">
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="appearance-none rounded-full bg-white py-2 pl-4 pr-9 text-[15px] font-medium text-[#1d1d1f] shadow-[0_1px_3px_rgba(0,0,0,0.1)] outline-none ring-[#0071e3] focus:ring-2"
+      >
+        {opcoes.map((v, i) => (
+          <Fragment key={v}>
+            {i === 2 && opcoes === VISOES ? <option disabled>──────────</option> : null}
+            <option value={v}>{NOMES[v] ?? v}</option>
+          </Fragment>
+        ))}
+      </select>
+      <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-[#86868b]" />
     </div>
   );
 }
@@ -103,22 +132,20 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 const inputCls = "w-full rounded-[12px] border-0 bg-[#f5f5f7] px-3.5 py-2.5 text-[16px] text-[#1d1d1f] outline-none ring-[#0071e3] transition focus:bg-white focus:ring-2";
 const btnCls = "inline-flex items-center justify-center gap-1.5 rounded-full bg-[#0071e3] px-5 py-2.5 text-[15px] font-medium text-white transition hover:bg-[#0077ed] disabled:opacity-50";
 
-/* ---------- gráficos ---------- */
-function LineChart({ data, series }: { data: Row[]; series: { k: string; n: string; c: string; dash?: boolean }[] }) {
+function LineChart({ data, series, label }: { data: Row[]; series: { k: string; n: string; c: string; dash?: boolean }[]; label: string }) {
   const [hover, setHover] = useState<number | null>(null);
-  const W = 720, H = 240, l = 56, r = 12, t = 12, b = 26;
+  const W = 720, H = 240, l = 60, r = 12, t = 12, b = 26;
   const vals = data.flatMap((d) => series.map((s) => d[s.k]).filter((v) => v != null)).concat([0]);
   const min = Math.min(...vals), max = Math.max(...vals);
   const span = max - min || 1;
   const x = (i: number) => l + (i * (W - l - r)) / Math.max(1, data.length - 1);
   const y = (v: number) => t + ((max - v) * (H - t - b)) / span;
-  const ticks = [min, min + span / 2, max];
   return (
     <div className="relative">
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label="Caixa do grupo por mês">
-        {ticks.map((v, i) => (
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={label}>
+        {[min, min + span / 2, max].map((v, i) => (
           <g key={i}>
-            <line x1={l} x2={W - r} y1={y(v)} y2={y(v)} stroke="#e8e8ed" />
+            <line x1={l} x2={W - r} y1={y(v)} y2={y(v)} stroke="#f0f0f2" />
             <text x={l - 8} y={y(v) + 4} textAnchor="end" fontSize="11" fill="#86868b">{brl(v).replace("R$ ", "")}</text>
           </g>
         ))}
@@ -129,49 +156,17 @@ function LineChart({ data, series }: { data: Row[]; series: { k: string; n: stri
         })}
         {data.map((d, i) => (
           <g key={i}>
-            <text x={x(i)} y={H - 6} textAnchor="middle" fontSize="11" fill="#86868b">{d.mes_nome}</text>
+            <text x={x(i)} y={H - 6} textAnchor="middle" fontSize="11" fill="#86868b">{MESES[i]}</text>
             <rect x={x(i) - (W - l - r) / data.length / 2} width={(W - l - r) / data.length} y={t} height={H - t - b} fill="transparent" onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} onTouchStart={() => setHover(i)} />
           </g>
         ))}
         {hover != null ? <line x1={x(hover)} x2={x(hover)} y1={t} y2={H - b} stroke="#d2d2d7" /> : null}
       </svg>
       {hover != null ? (
-        <div className="pointer-events-none absolute top-2 rounded-[12px] bg-white/95 px-3 py-2 text-[13px] shadow-[0_4px_16px_rgba(0,0,0,0.12)] backdrop-blur" style={{ left: `min(calc(${(x(hover) / W) * 100}% + 8px), calc(100% - 170px))` }}>
+        <div className="pointer-events-none absolute top-2 rounded-[12px] bg-white/95 px-3 py-2 text-[13px] shadow-[0_4px_16px_rgba(0,0,0,0.12)] backdrop-blur" style={{ left: `min(calc(${(x(hover) / W) * 100}% + 8px), calc(100% - 180px))` }}>
           <div className="font-semibold">{MES_LONGO[hover]}</div>
           {series.map((s) => (
             <div key={s.k} className="flex justify-between gap-4 tabular-nums"><span style={{ color: s.c }}>{s.n}</span><span>{brl(data[hover][s.k])}</span></div>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function Bars({ data, series }: { data: Row[]; series: { k: string; n: string; c: string }[] }) {
-  const [hover, setHover] = useState<number | null>(null);
-  const W = 720, H = 220, l = 8, r = 8, t = 8, b = 24;
-  const max = Math.max(1, ...data.flatMap((d) => series.map((s) => d[s.k] ?? 0)));
-  const band = (W - l - r) / data.length, bw = (band * 0.72) / series.length;
-  return (
-    <div className="relative">
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label="Receita por mês">
-        {data.map((d, i) => (
-          <g key={i} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} onTouchStart={() => setHover(i)}>
-            <rect x={l + i * band} y={t} width={band} height={H - t - b} fill={hover === i ? "#f5f5f7" : "transparent"} rx={8} />
-            {series.map((s, j) =>
-              d[s.k] == null ? null : (
-                <rect key={s.k} x={l + i * band + band * 0.14 + j * bw} width={bw - 2} y={t + (1 - d[s.k] / max) * (H - t - b)} height={(d[s.k] / max) * (H - t - b)} rx={3} fill={s.c} />
-              ),
-            )}
-            <text x={l + i * band + band / 2} y={H - 6} textAnchor="middle" fontSize="11" fill="#86868b">{d.mes_nome}</text>
-          </g>
-        ))}
-      </svg>
-      {hover != null ? (
-        <div className="pointer-events-none absolute top-2 rounded-[12px] bg-white/95 px-3 py-2 text-[13px] shadow-[0_4px_16px_rgba(0,0,0,0.12)] backdrop-blur" style={{ left: `min(calc(${((l + hover * band + band) / W) * 100}% + 4px), calc(100% - 170px))` }}>
-          <div className="font-semibold">{MES_LONGO[hover]}</div>
-          {series.map((s) => (
-            <div key={s.k} className="flex justify-between gap-4 tabular-nums"><span>{s.n}</span><span>{brl(data[hover][s.k])}</span></div>
           ))}
         </div>
       ) : null}
@@ -192,48 +187,76 @@ function Legend({ items }: { items: [string, string, boolean?][] }) {
   );
 }
 
-/* ---------- status ---------- */
-function status(r: Row): ["ok" | "warn" | "bad", string] {
-  const cx = Math.min(r.orc_caixa_min, r.meta_caixa_min);
-  if (r.n_real > 0 && r.real_ll != null) {
-    if (r.real_ll < r.orc_ll_ytd) return ["bad", "Abaixo do orçado"];
-    if (r.real_ll < r.meta_ll_ytd) return ["warn", "Entre orçado e meta"];
-    return ["ok", "Na meta"];
-  }
-  if (r.orc_caixa_dez < 0) return ["bad", "Caixa negativo no ano"];
-  if (cx < 0) return ["warn", `Caixa negativo em ${r.orc_caixa_min_mes}`];
-  return ["ok", "Sem aperto de caixa"];
+function useSave() {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const save = (c: string, id: string, d: Row, ok?: () => void) =>
+    start(async () => {
+      const r = await saveGestaoDoc(c, id, d);
+      if (r.ok) { toast(r.message ?? "Salvo"); ok?.(); router.refresh(); } else toast.error(r.error);
+    });
+  const saveMany = (items: [string, string, Row][], ok?: () => void) =>
+    start(async () => {
+      for (const [c, id, d] of items) {
+        const r = await saveGestaoDoc(c, id, d);
+        if (!r.ok) { toast.error(r.error); router.refresh(); return; }
+      }
+      toast(items.length === 1 ? "Salvo" : `${items.length} meses salvos`);
+      ok?.();
+      router.refresh();
+    });
+  const remove = (c: string, id: string, ok?: () => void) =>
+    start(async () => {
+      const r = await deleteGestaoDoc(c, id);
+      if (r.ok) { toast(r.message ?? "Removido"); ok?.(); router.refresh(); } else toast.error(r.error);
+    });
+  return { pending, save, saveMany, remove };
 }
 
 /* ================================================================ */
-export function GestaoApp({ base, outras, docs, loadError }: { base: Row[]; outras: Row[]; docs: Docs; loadError: string | null }) {
+type Calc = { ents: Empresa[]; views: Record<string, Empresa>; desvios: ReturnType<typeof desviosFn>; semanas: Row[]; ultimo: number };
+
+export function GestaoApp({ base, docs, loadError }: { base: any; docs: Docs; loadError: string | null }) {
   const [tab, setTab] = useState<Tab>("geral");
-  const [unid, setUnid] = useState("campos");
-  const calc = useMemo(() => {
-    const plano = planoFn(base, docs.premissas, outras, docs.iniciativas, docs.real_mes);
-    const ents = entsFn(plano, docs.premissas);
-    const grupo = grupoFn(plano);
-    const kpi = kpiFn(ents, grupo)[0] ?? {};
-    const semanas = semanasFn(plano, docs.real_sem);
-    return { plano, ents, grupo, kpi, semanas };
-  }, [base, outras, docs]);
+  const [sel, setSel] = useState("grupo");
+  const [resto, setResto] = useState<"orc" | "meta">("orc");
+  const [lanc, setLanc] = useState<{ ent: string; mes: number }>({ ent: "campos", mes: 1 });
+  const calc: Calc = useMemo(() => {
+    const ents = modeloFn(base, docs.premissas, docs.iniciativas, docs.real_mes, resto);
+    const views: Record<string, Empresa> = { grupo: somarFn(ents, NOMES.grupo, true), restaurantes: somarFn(ents.filter((e) => UNIDADES.includes(e.ent)), NOMES.restaurantes, false) };
+    for (const e of ents) views[e.ent] = e;
+    const desvios = desviosFn(ents, docs.premissas);
+    const ultimo = Math.max(0, ...ents.filter((e) => e.tipo !== "holding").map(ultimoFechado));
+    return { ents, views, desvios, semanas: semanasFn(ents, docs.real_sem), ultimo };
+  }, [base, docs, resto]);
+
+  const abrir = (t: Tab, s?: string) => { if (s) setSel(s); setTab(t); window.scrollTo({ top: 0 }); };
 
   return (
     <div className="min-h-screen bg-[#f5f5f7] text-[#1d1d1f] antialiased" style={{ fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif' }}>
-      <div className="mx-auto max-w-5xl px-4 pb-16 pt-6 sm:px-6 sm:pt-10">
+      <div className="mx-auto max-w-6xl px-4 pb-16 pt-6 sm:px-6 sm:pt-10">
         <Link href="/admin" className="inline-flex items-center gap-0.5 text-[15px] text-[#0071e3] hover:underline">
           <ChevronLeft className="size-4" /> COMEX
         </Link>
         <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
-          <h1 className="text-[34px] font-semibold tracking-[-0.025em] sm:text-[44px]">Gestão 2027</h1>
-          <Segmented value={tab} onChange={setTab} options={[["geral", "Visão geral"], ["unidades", "Unidades"], ["lancar", "Lançar"], ["ajustes", "Ajustes"]]} />
+          <div>
+            <h1 className="text-[34px] font-semibold tracking-[-0.025em] sm:text-[44px]">Gestão 2027</h1>
+            <p className="mt-1 text-[15px] text-[#86868b]">
+              {calc.ultimo ? `Realizado lançado até ${MES_LONGO[calc.ultimo - 1]}. ` : "Nenhum mês realizado ainda. "}
+              Resto do ano pelo{" "}
+              <button className="text-[#0071e3] hover:underline" onClick={() => setResto(resto === "orc" ? "meta" : "orc")}>{resto === "orc" ? "orçado" : "meta"}</button>.
+            </p>
+          </div>
+          <Segmented value={tab} onChange={setTab} options={[["geral", "Visão geral"], ["dre", "DRE"], ["caixa", "Caixa"], ["semanas", "Semanas"], ["lancar", "Lançar"], ["ajustes", "Ajustes"]]} />
         </div>
         {loadError ? <p className="mt-4 rounded-[14px] bg-[#fff2f2] px-4 py-3 text-[15px] text-[#d70015]">{loadError}</p> : null}
         <div className="mt-6 space-y-4 sm:mt-8">
-          {tab === "geral" && <Geral c={calc} abrir={(e) => { setUnid(e); setTab("unidades"); }} />}
-          {tab === "unidades" && <Unidades c={calc} unid={unid} setUnid={setUnid} prem={docs.premissas} />}
-          {tab === "lancar" && <Lancar docs={docs} />}
-          {tab === "ajustes" && <Ajustes docs={docs} />}
+          {tab === "geral" && <Geral c={calc} abrir={abrir} lancar={(ent, mes) => { setLanc({ ent, mes }); setTab("lancar"); }} />}
+          {tab === "dre" && <DreView c={calc} sel={sel} setSel={setSel} />}
+          {tab === "caixa" && <Caixa c={calc} sel={sel} setSel={setSel} />}
+          {tab === "semanas" && <Semanas c={calc} docs={docs} />}
+          {tab === "lancar" && <Lancar c={calc} docs={docs} lanc={lanc} setLanc={setLanc} />}
+          {tab === "ajustes" && <Ajustes c={calc} docs={docs} />}
         </div>
       </div>
     </div>
@@ -241,89 +264,326 @@ export function GestaoApp({ base, outras, docs, loadError }: { base: Row[]; outr
 }
 
 /* ---------- Visão geral ---------- */
-function Geral({ c, abrir }: { c: any; abrir: (e: string) => void }) {
-  const k = c.kpi;
+function Geral({ c, abrir, lancar }: { c: Calc; abrir: (t: Tab, s?: string) => void; lancar: (ent: string, mes: number) => void }) {
+  const g = c.views.grupo;
+  const llF = total(g.der.ll.fc)!, llO = total(g.der.ll.orc)!, llM = total(g.der.ll.meta)!;
+  const cx = g.der.caixa.fc as number[];
+  const minCx = Math.min(...cx), minMes = cx.indexOf(minCx);
+  const doMes = c.desvios.filter((d) => d.mes === c.ultimo).sort((a, b) => a.desvio - b.desvio);
+  const piores = doMes.filter((d) => d.desvio < 0).slice(0, 3);
+  const recMes = (ent: string, m: number) => c.views[ent]?.cats.receita.fc[m - 1] ?? 0;
+  const semNota = doMes.filter((d) => pedeComentario(d, recMes(d.ent, d.mes)) && !d.nota).length;
+  const bonus = c.ents.filter((e) => e.tipo === "rest" || e.tipo === "evento");
   return (
     <>
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-        <Stat label="Lucro dos restaurantes" value={brl(k.meta_ll_rest)} sub={`Meta · orçado ${brl(k.orc_ll_rest)}`} />
-        <Stat label="Receita dos restaurantes" value={brl(k.meta_rec_rest)} sub={`Meta · orçado ${brl(k.orc_rec_rest)}`} />
-        <Stat label="Caixa do grupo em dezembro" value={brl(k.meta_caixa_dez)} sub={`Meta · orçado ${brl(k.orc_caixa_dez)}`} tone={k.meta_caixa_dez < 0 ? "bad" : undefined} />
-        <Stat label="Menor caixa do grupo" value={brl(k.orc_caixa_min)} sub={`Orçado, em ${MES_LONGO[MESES.indexOf(k.orc_caixa_min_mes)] ?? "—"}`} tone={k.orc_caixa_min < 0 ? "bad" : undefined} />
+        <Stat label="Lucro do grupo no ano" value={brl(llF)} sub={`Orçado ${brl(llO)} · meta ${brl(llM)}`} tone={c.ultimo ? (llF < llO ? "bad" : llF >= llM ? "ok" : undefined) : undefined} />
+        <Stat label="Receita do grupo no ano" value={brl(total(g.cats.receita.fc))} sub={`Meta ${brl(total(g.cats.receita.meta))}`} />
+        <Stat label="Caixa do grupo em dezembro" value={brl(cx[11])} sub={`Começa em ${brl(g.caixa_ini)}`} tone={cx[11] < 0 ? "bad" : undefined} />
+        <Stat label="Menor caixa do grupo" value={brl(minCx)} sub={`Em ${MES_LONGO[minMes]}`} tone={minCx < 0 ? "bad" : undefined} />
       </div>
-      {k.meta_ll_rest < k.ll_26 ? (
-        <p className="px-1 text-[14px] text-[#86868b]">A meta de lucro ainda fica abaixo de 2026 ({brl(k.ll_26)}).</p>
-      ) : null}
-      <Card title="Caixa do grupo">
-        <Legend items={[["Orçado", "#aeaeb2", true], ["Meta", "#0071e3"], ["Realizado", "#1d1d1f"]]} />
-        <LineChart data={c.grupo} series={[{ k: "orc_caixa", n: "Orçado", c: "#aeaeb2", dash: true }, { k: "meta_caixa", n: "Meta", c: "#0071e3" }, { k: "real_caixa", n: "Realizado", c: "#1d1d1f" }]} />
-      </Card>
-      <Card title="Empresas" action={<span className="text-[13px] text-[#86868b]">Bônus na meta {brl(k.bonus_meta)}</span>}>
-        <ul className="-mx-2 divide-y divide-[#f0f0f2]">
-          {c.ents.map((r: Row) => {
-            const [s, txt] = status(r);
-            const rest = r.tipo === "rest" || r.tipo === "evento";
-            const inner = (
-              <>
-                <Dot s={s} />
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-[16px] font-medium">{NOME[r.ent] ?? r.nome}</div>
-                  <div className="truncate text-[13px] text-[#86868b]">{txt}{r.dono ? ` · ${r.dono}` : ""}</div>
-                </div>
-                <div className="text-right tabular-nums">
-                  <div className={cn("text-[15px] font-medium", r.meta_ll < 0 && "text-[#ff3b30]")}>{brl(r.meta_ll)}</div>
-                  <div className="text-[12px] text-[#86868b]">{rest ? "lucro meta" : "caixa no ano"}</div>
-                </div>
-                {rest ? <ChevronRight className="size-4 text-[#c7c7cc]" /> : <span className="w-4" />}
-              </>
-            );
-            return (
-              <li key={r.ent}>
-                {rest ? (
-                  <button onClick={() => abrir(r.ent)} className="flex w-full items-center gap-3 rounded-[12px] px-2 py-3 text-left hover:bg-[#f5f5f7]">{inner}</button>
-                ) : (
-                  <div className="flex items-center gap-3 px-2 py-3">{inner}</div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+      <p className="px-1 text-[13px] text-[#86868b]">
+        Números do ano: {c.ultimo ? `realizado até ${MES_LONGO[c.ultimo - 1]} e projeção no resto.` : "projeção do ano inteiro, porque ainda não há mês realizado."} Consolidado sem o aluguel que a Campos paga à Properties.
+      </p>
+
+      <div className="grid gap-4 lg:grid-cols-5">
+        <Card title="Onde o ano fecha" sub="Lucro no ano por empresa" className="lg:col-span-3">
+          <ul className="-mx-2 divide-y divide-[#f0f0f2]">
+            {c.ents.map((e) => {
+              const [s, txt] = statusFn(e);
+              const f = total(e.der.ll.fc)!, o = total(e.der.ll.orc)!;
+              return (
+                <li key={e.ent}>
+                  <button onClick={() => abrir("dre", e.ent)} className="flex w-full items-center gap-3 rounded-[12px] px-2 py-3 text-left hover:bg-[#f5f5f7]">
+                    <Dot s={s} />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[16px] font-medium">{NOMES[e.ent] ?? e.nome}</div>
+                      <div className="truncate text-[13px] text-[#86868b]">{txt}{e.dono ? ` · ${e.dono}` : ""}</div>
+                    </div>
+                    <div className="text-right tabular-nums">
+                      <div className={cn("text-[15px] font-medium", f < 0 && "text-[#ff3b30]")}>{brl(f)}</div>
+                      <div className={cn("text-[12px]", f - o >= 0 ? "text-[#248a3d]" : "text-[#ff3b30]")}>{Math.abs(f - o) < 1000 ? "igual ao orçado" : `${f - o > 0 ? "+" : ""}${brl(f - o)} vs. orçado`}</div>
+                    </div>
+                    <ChevronRight className="size-4 text-[#c7c7cc]" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+
+        <div className="space-y-4 lg:col-span-2">
+          <Card title={c.ultimo ? `Maiores desvios de ${MES_LONGO[c.ultimo - 1]}` : "Maiores desvios"} sub={c.ultimo ? "Contra o orçado, em lucro" : undefined}>
+            {!c.ultimo ? (
+              <p className="text-[15px] text-[#86868b]">Aparecem aqui quando o primeiro mês for lançado, com o dono de cada linha e o comentário dele.</p>
+            ) : piores.length === 0 ? (
+              <p className="text-[15px] text-[#248a3d]">Nenhuma linha abaixo do orçado.</p>
+            ) : (
+              <ul className="space-y-3">
+                {piores.map((d) => {
+                  const pede = pedeComentario(d, recMes(d.ent, d.mes));
+                  return (
+                    <li key={`${d.ent}_${d.cat}`} className="rounded-[14px] bg-[#f5f5f7] p-3.5">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-[15px] font-medium">{CAT_NOME[d.cat]} · {NOMES[d.ent]}</div>
+                          <div className="text-[13px] text-[#86868b]">{d.dono || "Sem dono"}</div>
+                        </div>
+                        <div className="shrink-0 text-[15px] font-semibold tabular-nums text-[#ff3b30]">{brl(d.desvio)}</div>
+                      </div>
+                      {d.nota ? (
+                        <p className="mt-2 text-[14px] text-[#1d1d1f]">“{d.nota}”</p>
+                      ) : pede ? (
+                        <button className="mt-2 text-[14px] text-[#0071e3] hover:underline" onClick={() => lancar(d.ent, d.mes)}>Pedir comentário do dono</button>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {semNota > 0 ? <p className="mt-3 text-[13px] text-[#ff9f0a]">{semNota} {semNota === 1 ? "desvio grande está" : "desvios grandes estão"} sem comentário.</p> : null}
+          </Card>
+          <Card title="Bônus dos líderes" sub={`${pct(BONUS_PCT, 0)} do lucro acima do orçado`}>
+            <div className="flex items-baseline justify-between text-[15px]"><span className="text-[#6e6e73]">Se o ano fechar como projetado</span><span className="font-semibold tabular-nums">{brl(bonus.reduce((s, e) => s + bonusFn(e, "fc"), 0))}</span></div>
+            <div className="mt-2 flex items-baseline justify-between text-[15px]"><span className="text-[#6e6e73]">Se bater a meta</span><span className="font-semibold tabular-nums">{brl(bonus.reduce((s, e) => s + bonusFn(e, "meta"), 0))}</span></div>
+          </Card>
+        </div>
+      </div>
+
+      <Card title="Caixa do grupo" action={<button className="text-[15px] text-[#0071e3] hover:underline" onClick={() => abrir("caixa", "grupo")}>Ver por empresa</button>}>
+        <Legend items={[["Orçado", "#aeaeb2", true], ["Meta", "#0071e3"], ["Projetado", "#1d1d1f"]]} />
+        <LineChart label="Caixa do grupo por mês" data={MESES.map((_, i) => ({ orc: g.der.caixa.orc[i], meta: g.der.caixa.meta[i], fc: g.der.caixa.fc[i] }))} series={[{ k: "orc", n: "Orçado", c: "#aeaeb2", dash: true }, { k: "meta", n: "Meta", c: "#0071e3" }, { k: "fc", n: "Projetado", c: "#1d1d1f" }]} />
       </Card>
     </>
   );
 }
 
-/* ---------- Unidades ---------- */
-function Unidades({ c, unid, setUnid, prem }: { c: any; unid: string; setUnid: (e: string) => void; prem: Row[] }) {
-  const [mes, setMes] = useState(String(Math.min(12, Math.max(1, new Date().getFullYear() === 2027 ? new Date().getMonth() + 1 : 1))));
-  const r: Row = c.ents.find((e: Row) => e.ent === unid) ?? {};
-  const p: Row = prem.find((x) => x.id === unid) ?? {};
-  const meses: Row[] = c.plano.filter((x: Row) => x.ent === unid);
-  const sem: Row[] = c.semanas.filter((s: Row) => s.ent === unid && s.mes === Number(mes));
-  const alav: [string, number, string][] = [
-    [`Receita +${show(p.meta_rec_pct) || 0}%`, r.lv_volume, p.dono_receita],
-    [`CMV −${show(p.cmv_pp) || 0} p.p.`, r.lv_cmv, p.dono_cmv],
-    [`CMO −${show(p.cmo_pp) || 0} p.p.`, r.lv_cmo, p.dono_cmo],
-    [`Impostos −${show(p.imp_pp) || 0} p.p.`, r.lv_imp, p.dono_impostos],
-    [`Despesas −${show(p.desp_pp) || 0} p.p.`, r.lv_desp, p.dono_despesas],
-  ];
+/* ---------- DRE ---------- */
+type Modo = Cen | "dv";
+function DreView({ c, sel, setSel }: { c: Calc; sel: string; setSel: (s: string) => void }) {
+  const [modo, setModo] = useState<Modo>("fc");
+  const [un, setUn] = useState<"rs" | "pct">("rs");
+  const [abertos, setAbertos] = useState<Record<string, boolean>>({});
+  const e = c.views[sel];
+  const cen: Cen = modo === "dv" ? "real" : modo;
+  const rec = (cn: Cen) => serie(e, "receita", cn);
+  const v26 = (k: string): number | null => {
+    const t = (x: string) => (e.cats[x]?.v26 ? total(e.cats[x].v26!) ?? 0 : 0);
+    if (!e.cats.receita.v26) return null;
+    if (e.cats[k]) return e.cats[k].v26 ? t(k) : null;
+    const sub = e.subs.find((s) => s.k === k);
+    if (sub) return sub.v26 ? total(sub.v26) : null;
+    const mb = t("receita") + t("cmv") + t("cmo") + t("impostos");
+    const eb = mb + t("mkt") + t("estrutura") + t("fixas") + t("fin");
+    const ll = eb + t("deprec") + t("ir");
+    return ({ mb, ebitda: eb, ll, fcl: ll + t("capex") + t("emprest") + t("amort") } as Record<string, number>)[k] ?? null;
+  };
+
+  const valor = (k: string, m: number | "t"): number | null => {
+    const s = (cn: Cen): number | null => (m === "t" ? total(serie(e, k, cn), k) : serie(e, k, cn)[m]);
+    const r = (cn: Cen): number | null => (m === "t" ? total(rec(cn)) : rec(cn)[m]);
+    if (modo === "dv") {
+      if (m !== "t" && !e.fechado[m]) return null;
+      let real: number | null, orc: number | null;
+      if (m === "t") {
+        const u = e.fechado.map((f, i) => (f ? i : -1)).filter((i) => i >= 0);
+        if (!u.length) return null;
+        const so = serie(e, k, "orc"), sr = serie(e, k, "fc");
+        orc = k === "caixa" ? so[u[u.length - 1]] : u.reduce((a, i) => a + (so[i] ?? 0), 0);
+        real = k === "caixa" ? sr[u[u.length - 1]] : u.reduce((a, i) => a + (sr[i] ?? 0), 0);
+        if (un === "pct") {
+          const ro = u.reduce((a, i) => a + (rec("orc")[i] ?? 0), 0), rr = u.reduce((a, i) => a + (rec("fc")[i] ?? 0), 0);
+          return k === "caixa" || !ro || !rr ? null : (real ?? 0) / rr - (orc ?? 0) / ro;
+        }
+        return (real ?? 0) - (orc ?? 0);
+      }
+      real = serie(e, k, "fc")[m]; orc = serie(e, k, "orc")[m];
+      if (un === "pct") { const ro = rec("orc")[m], rr = rec("fc")[m]; return k === "caixa" || !ro || !rr ? null : (real ?? 0) / rr - (orc ?? 0) / ro; }
+      return (real ?? 0) - (orc ?? 0);
+    }
+    const v = s(cen);
+    if (un === "pct") { const rv = r(cen); return k === "caixa" || v == null || !rv ? null : v / rv; }
+    return v;
+  };
+
+  const fmt = (v: number | null) => (modo === "dv" ? (un === "pct" ? pp(v) : v == null ? "—" : `${v > 0 ? "+" : ""}${mil(v)}`) : un === "pct" ? pct(v) : mil(v));
+  const cor = (v: number | null) => (modo !== "dv" || v == null || Math.abs(v) < (un === "pct" ? 0.001 : 1000) ? "" : v > 0 ? "text-[#248a3d]" : "text-[#ff3b30]");
+  const linhas = DRE.filter((d) => d.tipo === "der" || e.cats[d.k].orc.some((v) => Math.abs(v) > 0.5) || e.cats[d.k].real.some((v) => v) || e.cats[d.k].meta.some((v) => Math.abs(v) > 0.5));
+  const mostra26 = modo !== "dv" && !!e.cats.receita.v26;
+
   return (
     <>
-      <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-        <Segmented value={unid} onChange={setUnid} options={UNIDADES} />
+      <div className="flex flex-wrap items-center gap-3">
+        <Seletor value={sel} onChange={setSel} />
+        <Segmented small value={modo} onChange={setModo} options={[["orc", "Orçado"], ["meta", "Meta"], ["real", "Realizado"], ["fc", "Projetado"], ["dv", "Real − orçado"]]} />
+        <Segmented small value={un} onChange={setUn} options={[["rs", "R$"], ["pct", "% receita"]]} />
+      </div>
+      <Card flush title={`DRE · ${NOMES[sel]}`} sub={`${un === "rs" ? "R$ mil" : modo === "dv" ? "pontos percentuais da receita" : "% da receita"}${modo === "fc" ? " · meses fechados com realizado, o resto projetado" : ""}${modo === "dv" ? " · verde é melhor para o lucro" : ""}. Toque numa linha para ver as contas.`}>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[980px] border-separate border-spacing-0 text-[13px] tabular-nums">
+            <thead>
+              <tr className="text-[#86868b]">
+                <th className="sticky left-0 z-10 bg-white py-2 pl-5 pr-3 text-left font-medium sm:pl-6">Linha</th>
+                {MESES.map((m, i) => (
+                  <th key={m} className={cn("px-2 py-2 text-right font-medium", e.fechado[i] && (modo === "fc" || modo === "real") && "text-[#1d1d1f]")}>
+                    {m}
+                    {e.fechado[i] ? <span className="ml-0.5 inline-block size-1.5 -translate-y-0.5 rounded-full bg-[#0071e3] align-middle" /> : null}
+                  </th>
+                ))}
+                <th className="px-3 py-2 text-right font-semibold text-[#1d1d1f]">{modo === "dv" ? "No ano" : "Ano"}</th>
+                {mostra26 ? <th className="py-2 pl-2 pr-5 text-right font-medium sm:pr-6">2026</th> : null}
+              </tr>
+            </thead>
+            <tbody>
+              {linhas.map((d) => {
+                const subs = d.tipo === "cat" ? e.subs.filter((s) => s.cat === d.k) : [];
+                const aberto = !!abertos[d.k];
+                const r26 = v26(d.k), rec26 = v26("receita");
+                const row = (k: string, nome: string, nivel: 0 | 1, forte?: boolean, clicavel?: boolean) => {
+                  const vt = valor(k, "t");
+                  const x26 = nivel ? (e.subs.find((s) => s.k === k)?.v26 ? total(e.subs.find((s) => s.k === k)!.v26!) : null) : r26;
+                  return (
+                    <tr key={k} className={cn("group", forte ? "font-semibold text-[#1d1d1f]" : nivel ? "text-[#6e6e73]" : "text-[#1d1d1f]", clicavel && "cursor-pointer")} onClick={clicavel ? () => setAbertos((a) => ({ ...a, [k]: !a[k] })) : undefined}>
+                      <td className={cn("sticky left-0 z-10 max-w-[260px] truncate border-t border-[#f0f0f2] bg-white py-2 pr-3 group-hover:bg-[#fafafa]", nivel ? "pl-10 sm:pl-11" : "pl-5 sm:pl-6", forte && "bg-[#fbfbfd]")}>
+                        {clicavel ? <ChevronRight className={cn("-ml-1 mr-1 inline size-3.5 text-[#86868b] transition-transform", aberto && "rotate-90")} /> : null}
+                        {nome}
+                      </td>
+                      {MESES.map((_, i) => {
+                        const v = valor(k, i);
+                        return <td key={i} className={cn("border-t border-[#f0f0f2] px-2 py-2 text-right group-hover:bg-[#fafafa]", forte && "bg-[#fbfbfd]", cor(v), (modo === "fc" || modo === "real") && e.fechado[i] && !forte && "bg-[#f5f9ff]")}>{fmt(v)}</td>;
+                      })}
+                      <td className={cn("border-t border-[#f0f0f2] px-3 py-2 text-right font-semibold group-hover:bg-[#fafafa]", forte && "bg-[#fbfbfd]", cor(vt))}>{fmt(vt)}</td>
+                      {mostra26 ? <td className={cn("border-t border-[#f0f0f2] py-2 pl-2 pr-5 text-right text-[#86868b] group-hover:bg-[#fafafa] sm:pr-6", forte && "bg-[#fbfbfd]")}>{k === "caixa" ? "—" : un === "pct" ? pct(x26 != null && rec26 ? x26 / rec26 : null) : mil(x26)}</td> : null}
+                    </tr>
+                  );
+                };
+                return (
+                  <Fragment key={d.k}>
+                    {row(d.k, d.nome, 0, d.forte, subs.length > 0)}
+                    {aberto ? subs.map((s) => row(s.k, s.nome, 1)) : null}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+      {(modo === "real" || modo === "dv") && !e.fechado.some(Boolean) ? (
+        <p className="px-1 text-[13px] text-[#c93400]">Nenhum mês com realizado nesta visão ainda.{e.tipo === "grupo" ? " No grupo e na soma dos restaurantes, o mês conta quando todas as empresas lançaram." : ""}</p>
+      ) : null}
+      {sel === "grupo" ? <p className="px-1 text-[13px] text-[#86868b]">No consolidado, o aluguel que a Campos paga à Properties sai da receita e da despesa, e os mútuos entre as empresas se anulam. A taxa do escritório RPE continua como despesa, porque a Holding não tem DRE aqui.</p> : null}
+    </>
+  );
+}
+
+/* ---------- Caixa ---------- */
+function Caixa({ c, sel, setSel }: { c: Calc; sel: string; setSel: (s: string) => void }) {
+  const [cen, setCen] = useState<"orc" | "meta" | "fc">("fc");
+  const e = c.views[sel];
+  const cx = e.der.caixa[cen] as number[];
+  const min = Math.min(...cx), mMin = cx.indexOf(min);
+  const ini = (i: number) => (i === 0 ? e.caixa_ini : cx[i - 1]);
+  const ponte: [string, (i: number) => number | null, boolean?][] = [
+    ["Caixa no início do mês", ini],
+    ["Lucro líquido", (i) => e.der.ll[cen][i]],
+    ["CAPEX", (i) => e.cats.capex[cen][i]],
+    ["Empréstimos tomados", (i) => e.cats.emprest[cen][i]],
+    ["Amortizações", (i) => e.cats.amort[cen][i]],
+    ["Mútuos e distribuições", (i) => e.cats.transf[cen][i]],
+    ["Ajuste para o saldo do banco", (i) => (cen === "fc" ? cx[i] - (ini(i) + (e.der.fcl.fc[i] ?? 0) + (e.cats.transf.fc[i] ?? 0)) : 0)],
+    ["Caixa no fim do mês", (i) => cx[i], true],
+  ];
+  const linhasPonte = ponte.filter(([n, f, forte]) => forte || n === "Caixa no início do mês" || n === "Lucro líquido" || MESES.some((_, i) => Math.abs(f(i) ?? 0) >= 1));
+  const lista = ["grupo", ...EMPRESAS].map((k) => c.views[k]).filter(Boolean);
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-3">
+        <Seletor value={sel} onChange={setSel} />
+        <Segmented small value={cen} onChange={setCen} options={[["orc", "Orçado"], ["meta", "Meta"], ["fc", "Projetado"]]} />
       </div>
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-        <Stat label="Lucro" value={brl(r.meta_ll)} sub={`Meta ${pct(r.meta_mll)} · orçado ${brl(r.orc_ll)}`} />
-        <Stat label="Receita" value={brl(r.meta_rec)} sub={`Meta · orçado ${brl(r.orc_rec)}`} />
-        <Stat label="Realizado" value={r.n_real ? pct(r.ating_rec) : "—"} sub={r.n_real ? `da meta em ${r.n_real} ${r.n_real === 1 ? "mês" : "meses"}` : "Nenhum mês lançado"} tone={r.n_real && r.ating_rec < 1 ? "bad" : undefined} />
-        <Stat label="Caixa em dezembro" value={brl(r.meta_caixa_dez)} sub={`Menor: ${brl(r.orc_caixa_min)} em ${r.orc_caixa_min_mes ?? "—"}`} tone={r.orc_caixa_min < 0 ? "bad" : undefined} />
+        <Stat label="Caixa em 1º de janeiro" value={brl(e.caixa_ini)} sub="Ajuste em Ajustes" />
+        <Stat label="Caixa em dezembro" value={brl(cx[11])} tone={cx[11] < 0 ? "bad" : undefined} />
+        <Stat label="Menor caixa do ano" value={brl(min)} sub={`Em ${MES_LONGO[mMin]}`} tone={min < 0 ? "bad" : undefined} />
+        <Stat label="Caixa mínimo desejado" value={brl(e.caixa_min)} sub={min < e.caixa_min ? `Abaixo em ${cx.filter((v) => v < e.caixa_min).length} ${cx.filter((v) => v < e.caixa_min).length === 1 ? "mês" : "meses"}` : "Respeitado o ano todo"} tone={min < e.caixa_min ? "bad" : undefined} />
       </div>
-      <Card title="Receita por mês">
-        <Legend items={[["Orçado", "#d2d2d7"], ["Meta", "#0071e3"], ["Realizado", "#1d1d1f"]]} />
-        <Bars data={meses} series={[{ k: "orc_rec", n: "Orçado", c: "#d2d2d7" }, { k: "meta_rec", n: "Meta", c: "#0071e3" }, { k: "real_rec", n: "Realizado", c: "#1d1d1f" }]} />
+      <Card title={`Caixa acumulado · ${NOMES[sel]}`}>
+        <Legend items={[["Orçado", "#aeaeb2", true], ["Meta", "#0071e3"], ["Projetado", "#1d1d1f"], ["Mínimo", "#ff9f0a", true]]} />
+        <LineChart label="Caixa acumulado por mês" data={MESES.map((_, i) => ({ orc: e.der.caixa.orc[i], meta: e.der.caixa.meta[i], fc: e.der.caixa.fc[i], min: e.caixa_min || null }))} series={[{ k: "orc", n: "Orçado", c: "#aeaeb2", dash: true }, { k: "meta", n: "Meta", c: "#0071e3" }, { k: "fc", n: "Projetado", c: "#1d1d1f" }, { k: "min", n: "Mínimo", c: "#ff9f0a", dash: true }]} />
       </Card>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Semana a semana">
+      <Card flush title="Do caixa inicial ao final" sub="R$ mil">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[900px] border-separate border-spacing-0 text-[13px] tabular-nums">
+            <thead>
+              <tr className="text-[#86868b]">
+                <th className="sticky left-0 z-10 bg-white py-2 pl-5 pr-3 text-left font-medium sm:pl-6">Mês</th>
+                {MESES.map((m) => <th key={m} className="px-2 py-2 text-right font-medium">{m}</th>)}
+                <th className="py-2 pl-2 pr-5 text-right font-semibold text-[#1d1d1f] sm:pr-6">Ano</th>
+              </tr>
+            </thead>
+            <tbody>
+              {linhasPonte.map(([n, f, forte]) => {
+                const t = n === "Caixa no início do mês" ? e.caixa_ini : forte ? cx[11] : MESES.reduce((s, _, i) => s + (f(i) ?? 0), 0);
+                return (
+                  <tr key={n} className={cn(forte && "font-semibold")}>
+                    <td className="sticky left-0 z-10 border-t border-[#f0f0f2] bg-white py-2 pl-5 pr-3 sm:pl-6">{n}</td>
+                    {MESES.map((_, i) => {
+                      const v = f(i);
+                      return <td key={i} className={cn("border-t border-[#f0f0f2] px-2 py-2 text-right", forte && v != null && v < 0 && "text-[#ff3b30]")}>{mil(v)}</td>;
+                    })}
+                    <td className="border-t border-[#f0f0f2] py-2 pl-2 pr-5 text-right font-semibold sm:pr-6">{mil(t)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+      <Card flush title="Caixa no fim de cada mês, por empresa" sub="R$ mil · vermelho é negativo, laranja está abaixo do mínimo desejado">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[900px] border-separate border-spacing-0 text-[13px] tabular-nums">
+            <thead>
+              <tr className="text-[#86868b]">
+                <th className="sticky left-0 z-10 bg-white py-2 pl-5 pr-3 text-left font-medium sm:pl-6">Empresa</th>
+                <th className="px-2 py-2 text-right font-medium">1º jan</th>
+                {MESES.map((m) => <th key={m} className="px-2 py-2 text-right font-medium">{m}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {lista.map((x) => (
+                <tr key={x.ent} className={cn("cursor-pointer hover:bg-[#fafafa]", x.ent === "grupo" && "font-semibold")} onClick={() => setSel(x.ent === "grupo" ? "grupo" : x.ent)}>
+                  <td className={cn("sticky left-0 z-10 border-t border-[#f0f0f2] bg-white py-2 pl-5 pr-3 sm:pl-6", sel === x.ent && "text-[#0071e3]")}>{NOMES[x.ent] ?? x.nome}</td>
+                  <td className="border-t border-[#f0f0f2] px-2 py-2 text-right text-[#86868b]">{mil(x.caixa_ini)}</td>
+                  {(x.der.caixa[cen] as number[]).map((v, i) => (
+                    <td key={i} className={cn("border-t border-[#f0f0f2] px-2 py-2 text-right", v < 0 ? "text-[#ff3b30]" : v < x.caixa_min ? "text-[#c93400]" : "")}>{mil(v)}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </>
+  );
+}
+
+/* ---------- Semanas ---------- */
+function Semanas({ c, docs }: { c: Calc; docs: Docs }) {
+  const { pending, save } = useSave();
+  const [unid, setUnid] = useState("campos");
+  const [mes, setMes] = useState(String(Math.max(1, c.ultimo + 1 > 12 ? 12 : c.ultimo + 1)));
+  const sem = c.semanas.filter((s) => s.ent === unid && s.mes === Number(mes));
+  const [dia, setDia] = useState("");
+  const [val, setVal] = useState("");
+  const semana = dia && /^\d{4}-\d{2}-\d{2}$/.test(dia) && dia >= "2026-12-28" && dia <= "2027-12-31" ? iso(mondayOf(new Date(dia + "T00:00:00Z"))) : null;
+  const ja = semana ? docs.real_sem.find((x) => x.ent === unid && x.semana === semana) : null;
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-3">
+        <Seletor value={unid} onChange={setUnid} opcoes={UNIDADES} />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-5">
+        <Card title="Venda semana a semana" sub="Meta da semana pela meta do mês, dividida por dia" className="lg:col-span-3">
           <div className="-mx-1 mb-3 overflow-x-auto px-1">
             <Segmented small value={mes} onChange={setMes} options={MESES.map((m, i) => [String(i + 1), m] as [string, string])} />
           </div>
@@ -333,29 +593,22 @@ function Unidades({ c, unid, setUnid, prem }: { c: any; unid: string; setUnid: (
               return (
                 <li key={s.semana} className="flex items-center gap-3 py-2.5 tabular-nums">
                   <div className="flex-1 text-[15px]">{s.rotulo}</div>
+                  <div className="hidden text-right text-[13px] text-[#86868b] sm:block">orçado {brl(s.orc_rec)}</div>
                   <div className="text-right text-[13px] text-[#86868b]">meta {brl(s.meta_rec)}</div>
-                  <div className={cn("w-20 text-right text-[15px] font-medium", pr == null ? "text-[#c7c7cc]" : pr >= 1 ? "text-[#248a3d]" : "text-[#ff3b30]")}>{pr == null ? "—" : pct(pr)}</div>
+                  <div className="w-24 text-right text-[15px]">{s.real_rec == null ? <span className="text-[#c7c7cc]">—</span> : brl(s.real_rec)}</div>
+                  <div className={cn("w-16 text-right text-[15px] font-medium", pr == null ? "text-[#c7c7cc]" : pr >= 1 ? "text-[#248a3d]" : "text-[#ff3b30]")}>{pr == null ? "" : pct(pr, 0)}</div>
                 </li>
               );
             })}
           </ul>
         </Card>
-        <Card title="Do orçado à meta">
-          <ul className="divide-y divide-[#f0f0f2]">
-            {alav.filter(([, v]) => Math.abs(v ?? 0) >= 1).map(([n, v, who]) => (
-              <li key={n} className="flex items-center gap-3 py-2.5">
-                <div className="min-w-0 flex-1">
-                  <div className="text-[15px]">{n}</div>
-                  <div className="text-[13px] text-[#86868b]">{who || "Sem dono"}</div>
-                </div>
-                <div className="text-[15px] font-medium tabular-nums text-[#248a3d]">+{brl(v)}</div>
-              </li>
-            ))}
-            <li className="flex items-center justify-between py-2.5 text-[15px] font-semibold">
-              <span>Lucro na meta</span>
-              <span className="tabular-nums">{brl(r.meta_ll)}</span>
-            </li>
-          </ul>
+        <Card title="Lançar venda da semana" className="lg:col-span-2">
+          <div className="space-y-3">
+            <Field label="Qualquer dia da semana"><input type="date" min="2026-12-28" max="2027-12-31" className={inputCls} value={dia} onChange={(e) => setDia(e.target.value)} /></Field>
+            <Field label={`Receita de ${NOMES[unid]} (R$)`}><input inputMode="decimal" className={inputCls} value={val} onChange={(e) => setVal(e.target.value)} placeholder="0" /></Field>
+            <p className="text-[13px] text-[#86868b]">{semana ? `Semana de ${semana.split("-").reverse().join("/")}` + (ja ? ` · já lançada com ${brl(Number(ja.receita))}` : "") : "Escolha um dia."}</p>
+            <button className={btnCls} disabled={pending || !semana || toNum(val) == null} onClick={() => save("real_sem", `${unid}_${semana}`, { ent: unid, semana, receita: toNum(val) }, () => setVal(""))}>Salvar</button>
+          </div>
         </Card>
       </div>
     </>
@@ -363,160 +616,257 @@ function Unidades({ c, unid, setUnid, prem }: { c: any; unid: string; setUnid: (
 }
 
 /* ---------- Lançar ---------- */
-function useSave() {
-  const router = useRouter();
-  const [pending, start] = useTransition();
-  const save = (c: string, id: string, d: Row, ok?: () => void) =>
-    start(async () => {
-      const r = await saveGestaoDoc(c, id, d);
-      if (r.ok) { toast(r.message ?? "Salvo"); ok?.(); router.refresh(); } else toast.error(r.error);
-    });
-  const remove = (c: string, id: string, ok?: () => void) =>
-    start(async () => {
-      const r = await deleteGestaoDoc(c, id);
-      if (r.ok) { toast(r.message ?? "Removido"); ok?.(); router.refresh(); } else toast.error(r.error);
-    });
-  return { pending, save, remove };
-}
-
-const REAL_F: [string, string][] = [["receita", "Receita"], ["cmv", "CMV"], ["cmo", "CMO (folha)"], ["impostos", "Impostos"], ["despesas", "Despesas"], ["ir", "IR e CSLL"], ["invest", "Capex e amortização"], ["caixa_final", "Caixa no fim do mês"]];
-
-function Lancar({ docs }: { docs: Docs }) {
-  const { pending, save } = useSave();
-  const [sEnt, setSEnt] = useState("campos");
-  const [dia, setDia] = useState("");
-  const [sVal, setSVal] = useState("");
-  const semana = dia && /^\d{4}-\d{2}-\d{2}$/.test(dia) && dia >= "2026-12-28" && dia <= "2027-12-31" ? iso(mondayOf(new Date(dia + "T00:00:00Z"))) : null;
-  const jaSem = semana ? docs.real_sem.find((x) => x.ent === sEnt && x.semana === semana) : null;
-
-  const [mEnt, setMEnt] = useState("campos");
-  const [mMes, setMMes] = useState("1");
-  const atual = docs.real_mes.find((x) => x.ent === mEnt && Number(x.mes) === Number(mMes));
+function Lancar({ c, docs, lanc, setLanc }: { c: Calc; docs: Docs; lanc: { ent: string; mes: number }; setLanc: (x: { ent: string; mes: number }) => void }) {
+  const { pending, save, saveMany } = useSave();
+  const { ent, mes } = lanc;
+  const e = c.views[ent];
+  const atual = docs.real_mes.find((x) => x.ent === ent && Number(x.mes) === mes) ?? {};
+  const unidade = e.tipo === "rest" || e.tipo === "evento";
+  const cats = CATS.filter((x) => (e.tipo === "holding" ? ["inic", "transf"].includes(x.k) : unidade ? !["emprest"].includes(x.k) || e.cats.emprest.orc.some((v) => v) : true)).filter((x) => x.k !== "inic" || e.cats.inic.meta.some((v) => v));
   const [vals, setVals] = useState<Record<string, string>>({});
+  const [abertos, setAbertos] = useState<Record<string, boolean>>({});
   const [key, setKey] = useState("");
-  const k = `${mEnt}_${mMes}`;
-  if (key !== k) { setKey(k); setVals(Object.fromEntries(REAL_F.map(([f]) => [f, show(atual?.[f])]))); }
-  const naoRest = ["properties", "empreendimentos", "holding"].includes(mEnt);
+  const k = `${ent}_${mes}_${JSON.stringify(atual)}`;
+  if (key !== k) {
+    setKey(k);
+    const v: Record<string, string> = {};
+    for (const [f, x] of Object.entries(atual)) if (f !== "ent" && f !== "mes" && f !== "id") v[f] = typeof x === "number" ? show(CUSTO.has(f.split("_")[0]) && f !== "caixa_final" ? Math.abs(x) : x) : String(x ?? "");
+    setVals(v);
+  }
+  const sinal = (f: string, n: number) => (CUSTO.has(CATS.some((x) => x.k === f) ? f : f.split("_")[0]) ? -Math.abs(n) : n);
+  const realCat = (cat: string): number | null => {
+    const n = toNum(vals[cat] ?? "");
+    if (n != null) return sinal(cat, n);
+    const subs = e.subs.filter((s) => s.cat === cat).map((s) => toNum(vals[s.k] ?? "")).filter((x): x is number => x != null);
+    return subs.length ? subs.reduce((a, b) => a + sinal(cat, b), 0) : null;
+  };
+  const receitaMes = realCat("receita") ?? e.cats.receita.orc[mes - 1];
+  const P = Object.fromEntries(docs.premissas.map((p) => [p.id, p]));
+
+  const salvar = () => {
+    const d: Row = { ent, mes };
+    for (const [f, v] of Object.entries(vals)) {
+      if (f.startsWith("nota_")) { if (v.trim()) d[f] = v.trim().slice(0, 400); continue; }
+      const n = toNum(v);
+      if (n != null) d[f] = f === "caixa_final" ? n : sinal(f, n);
+    }
+    save("real_mes", `${ent}_${String(mes).padStart(2, "0")}`, d);
+  };
+
+  // importação
+  const [texto, setTexto] = useState("");
+  const imp = useMemo(() => (texto.trim() ? importarFn(texto, e, mes) : null), [texto, e, mes]);
+  const mesesImp = imp ? Object.keys(imp.meses).map(Number).sort((a, b) => a - b) : [];
 
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <Card title="Venda da semana">
-        <div className="space-y-3">
-          <Field label="Unidade">
-            <select className={inputCls} value={sEnt} onChange={(e) => setSEnt(e.target.value)}>{UNIDADES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-          </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Qualquer dia da semana"><input type="date" min="2026-12-28" max="2027-12-31" className={inputCls} value={dia} onChange={(e) => setDia(e.target.value)} /></Field>
-            <Field label="Receita (R$)"><input inputMode="decimal" className={inputCls} value={sVal} onChange={(e) => setSVal(e.target.value)} placeholder="0" /></Field>
-          </div>
-          <p className="text-[13px] text-[#86868b]">
-            {semana ? `Semana de ${semana.split("-").reverse().join("/")}` + (jaSem ? ` · já lançada com ${brl(Number(jaSem.receita))}` : "") : "Escolha um dia."}
-          </p>
-          <button className={btnCls} disabled={pending || !semana || toNum(sVal) == null} onClick={() => save("real_sem", `${sEnt}_${semana}`, { ent: sEnt, semana, receita: toNum(sVal) }, () => setSVal(""))}>
-            Salvar
-          </button>
+    <>
+      <div className="flex flex-wrap items-center gap-3">
+        <Seletor value={ent} onChange={(v) => setLanc({ ent: v, mes })} opcoes={EMPRESAS} />
+        <div className="relative inline-block">
+          <select value={mes} onChange={(ev) => setLanc({ ent, mes: Number(ev.target.value) })} className="appearance-none rounded-full bg-white py-2 pl-4 pr-9 text-[15px] font-medium shadow-[0_1px_3px_rgba(0,0,0,0.1)] outline-none ring-[#0071e3] focus:ring-2">
+            {MES_LONGO.map((m, i) => <option key={m} value={i + 1}>{m}{e.fechado[i] ? " ✓" : ""}</option>)}
+          </select>
+          <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-[#86868b]" />
         </div>
-      </Card>
-      <Card title="Fechamento do mês">
-        <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Empresa">
-              <select className={inputCls} value={mEnt} onChange={(e) => setMEnt(e.target.value)}>{EMPRESAS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-            </Field>
-            <Field label="Mês">
-              <select className={inputCls} value={mMes} onChange={(e) => setMMes(e.target.value)}>{MES_LONGO.map((m, i) => <option key={m} value={String(i + 1)}>{m}</option>)}</select>
-            </Field>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-5">
+        <Card title={`Realizado de ${MES_LONGO[mes - 1]}`} sub="Digite em reais. Custos podem ir positivos: o sinal é ajustado sozinho." className="lg:col-span-3">
+          <div className="-mx-2">
+            <div className="grid grid-cols-[1fr_96px_120px_80px] items-center gap-2 px-2 pb-2 text-[12px] text-[#86868b]">
+              <span>Linha</span><span className="text-right">Orçado</span><span className="text-right">Realizado</span><span className="text-right">Desvio</span>
+            </div>
+            {cats.map((x) => {
+              const subs = e.subs.filter((s) => s.cat === x.k);
+              const r = realCat(x.k), o = x.k === "inic" ? e.cats.inic.meta[mes - 1] : e.cats[x.k].orc[mes - 1];
+              const dv = r == null ? null : r - o;
+              const dono = x.dono ? P[ent]?.[x.dono] : "";
+              const pede = dv != null && x.k !== "transf" && pedeComentario({ desvio: dv } as any, receitaMes);
+              const somaSubs = toNum(vals[x.k] ?? "") == null && r != null;
+              return (
+                <div key={x.k} className="border-t border-[#f0f0f2] px-2 py-2">
+                  <div className="grid grid-cols-[1fr_96px_120px_80px] items-center gap-2">
+                    <button className={cn("min-w-0 truncate text-left text-[15px]", subs.length && "hover:text-[#0071e3]")} onClick={() => subs.length && setAbertos((a) => ({ ...a, [x.k]: !a[x.k] }))}>
+                      {subs.length ? <ChevronRight className={cn("-ml-1 mr-0.5 inline size-3.5 text-[#86868b] transition-transform", abertos[x.k] && "rotate-90")} /> : null}
+                      {x.k === "inic" ? "Novas receitas e economias (meta)" : x.nome}
+                      {dono ? <span className="ml-1.5 text-[12px] text-[#86868b]">{dono}</span> : null}
+                    </button>
+                    <span className="text-right text-[13px] tabular-nums text-[#86868b]">{mil(o)}</span>
+                    <input inputMode="decimal" className={cn(inputCls, "px-2.5 py-1.5 text-right text-[15px]")} value={vals[x.k] ?? ""} placeholder={somaSubs ? show(Math.abs(r!)) : ""} onChange={(ev) => setVals((v) => ({ ...v, [x.k]: ev.target.value }))} />
+                    <span className={cn("text-right text-[13px] tabular-nums", dv == null ? "text-[#c7c7cc]" : dv >= 0 ? "text-[#248a3d]" : "text-[#ff3b30]")}>{dv == null ? "—" : `${dv > 0 ? "+" : ""}${mil(dv)}`}</span>
+                  </div>
+                  {abertos[x.k] ? (
+                    <div className="mt-1 space-y-1">
+                      {subs.map((s) => (
+                        <div key={s.k} className="grid grid-cols-[1fr_96px_120px_80px] items-center gap-2 pl-5">
+                          <span className="truncate text-[13px] text-[#6e6e73]">{s.nome}</span>
+                          <span className="text-right text-[12px] tabular-nums text-[#86868b]">{mil(s.orc[mes - 1])}</span>
+                          <input inputMode="decimal" className={cn(inputCls, "px-2.5 py-1 text-right text-[14px]")} value={vals[s.k] ?? ""} onChange={(ev) => setVals((v) => ({ ...v, [s.k]: ev.target.value }))} />
+                          <span />
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                  {pede || vals[`nota_${x.k}`] ? (
+                    <input className={cn(inputCls, "mt-2 py-2 text-[14px]")} placeholder={`Comentário ${dono ? `de ${dono}` : "do dono"}: por que ficou abaixo e o que vai fazer`} value={vals[`nota_${x.k}`] ?? ""} onChange={(ev) => setVals((v) => ({ ...v, [`nota_${x.k}`]: ev.target.value }))} />
+                  ) : null}
+                </div>
+              );
+            })}
+            <div className="grid grid-cols-[1fr_216px_80px] items-center gap-2 border-t border-[#f0f0f2] px-2 py-2">
+              <span className="text-[15px]">Saldo no banco no fim do mês <span className="text-[12px] text-[#86868b]">opcional</span></span>
+              <input inputMode="decimal" className={cn(inputCls, "px-2.5 py-1.5 text-right text-[15px]")} value={vals.caixa_final ?? ""} onChange={(ev) => setVals((v) => ({ ...v, caixa_final: ev.target.value }))} />
+              <span />
+            </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            {(naoRest ? [["receita", "Entradas"], ["resultado", "Resultado de caixa"], ["caixa_final", "Caixa no fim do mês"]] : REAL_F).map(([f, l]) => (
-              <Field key={f} label={l}><input inputMode="decimal" className={inputCls} value={vals[f] ?? ""} onChange={(e) => setVals((v) => ({ ...v, [f]: e.target.value }))} /></Field>
-            ))}
+          {e.faltando[mes]?.length ? <p className="mt-3 text-[13px] text-[#c93400]">Falta lançar: {e.faltando[mes].map((f) => CAT_NOME[f]).join(", ")}. Até lá, essas linhas usam o orçado.</p> : null}
+          <div className="mt-4 flex items-center gap-3">
+            <button className={btnCls} disabled={pending} onClick={salvar}>Salvar {MES_LONGO[mes - 1]}</button>
+            {Object.keys(atual).length ? <span className="text-[13px] text-[#86868b]">Mês já lançado: edite e salve para corrigir.</span> : null}
           </div>
-          <p className="text-[13px] text-[#86868b]">{atual ? "Mês já lançado: edite e salve para corrigir." : "Mês ainda não lançado."}</p>
+        </Card>
+
+        <Card title="Colar do Excel" sub={`Para ${NOMES[ent]}. Copie as linhas do DRE (nome da conta e valores) e cole aqui.`} className="lg:col-span-2">
+          <textarea className={cn(inputCls, "h-44 font-mono text-[12px]")} placeholder={"Conta\tjan\tfev\tmar\nReceita Bruta\t1.731.573\t1.580.000\t…\nCMV\t372.288\t…\n\nSem cabeçalho de meses, os valores vão para " + MES_LONGO[mes - 1] + "."} value={texto} onChange={(ev) => setTexto(ev.target.value)} />
+          {imp ? (
+            <div className="mt-3 space-y-1 text-[13px]">
+              {mesesImp.length ? (
+                <p>Encontrei {imp.ok.length} {imp.ok.length === 1 ? "conta" : "contas"} em {mesesImp.map((m) => MESES[m - 1]).join(", ")}.</p>
+              ) : (
+                <p className="text-[#c93400]">Não encontrei nenhuma conta conhecida.</p>
+              )}
+              {imp.ignorados.length ? <p className="text-[#86868b]">Ignoradas por não existirem no plano: {imp.ignorados.slice(0, 8).join(", ")}{imp.ignorados.length > 8 ? "…" : ""}</p> : null}
+            </div>
+          ) : null}
           <button
-            className={btnCls}
-            disabled={pending || toNum(vals.receita ?? "") == null}
-            onClick={() => {
-              const d: Row = { ent: mEnt, mes: Number(mMes) };
-              for (const [f, v] of Object.entries(vals)) { const n = toNum(v); if (n != null) d[f] = n; }
-              save("real_mes", `${mEnt}_${mMes.padStart(2, "0")}`, d);
-            }}
+            className={cn(btnCls, "mt-3")}
+            disabled={pending || !mesesImp.length}
+            onClick={() =>
+              saveMany(
+                mesesImp.map((m) => {
+                  const ex = docs.real_mes.find((x) => x.ent === ent && Number(x.mes) === m) ?? {};
+                  const d: Row = { ...ex, ...imp!.meses[m], ent, mes: m };
+                  delete d.id;
+                  return ["real_mes", `${ent}_${String(m).padStart(2, "0")}`, d] as [string, string, Row];
+                }),
+                () => setTexto(""),
+              )
+            }
           >
-            Salvar
+            Salvar {mesesImp.length > 1 ? `${mesesImp.length} meses` : "importação"}
           </button>
-        </div>
-      </Card>
-    </div>
+        </Card>
+      </div>
+    </>
   );
 }
 
 /* ---------- Ajustes ---------- */
-const PREM_N: [string, string][] = [["caixa_inicial", "Caixa em 1º de janeiro"], ["orc_receita", "Receita orçada no ano"], ["meta_rec_pct", "Meta de receita (% acima)"], ["cmv_pp", "CMV (p.p. a menos)"], ["cmo_pp", "CMO (p.p. a menos)"], ["imp_pp", "Impostos (p.p. a menos)"], ["desp_pp", "Despesas (p.p. a menos)"]];
+const PREM_N: [string, string][] = [["caixa_inicial", "Caixa em 1º de janeiro"], ["caixa_min", "Caixa mínimo desejado"], ["orc_receita", "Receita orçada no ano"], ["meta_rec_pct", "Meta de receita (% acima)"], ["cmv_pp", "CMV (p.p. a menos)"], ["cmo_pp", "CMO (p.p. a menos)"], ["imp_pp", "Impostos (p.p. a menos)"], ["desp_pp", "Despesas (p.p. a menos)"]];
 const PREM_T: [string, string][] = [["dono", "Dono do resultado"], ["dono_receita", "Dono da receita"], ["dono_cmv", "Dono do CMV"], ["dono_cmo", "Dono do CMO"], ["dono_impostos", "Dono dos impostos"], ["dono_despesas", "Dono das despesas"]];
 
-function Ajustes({ docs }: { docs: Docs }) {
+function Ajustes({ c, docs }: { c: Calc; docs: Docs }) {
   const { pending, save, remove } = useSave();
   const [ent, setEnt] = useState("campos");
   const p = docs.premissas.find((x) => x.id === ent) ?? {};
   const unidade = p.tipo === "rest" || p.tipo === "evento";
+  const campN = unidade ? PREM_N : PREM_N.slice(0, 2), campT = unidade ? PREM_T : PREM_T.slice(0, 1);
   const [vals, setVals] = useState<Record<string, string>>({});
   const [key, setKey] = useState("");
   const pk = `${ent}:${JSON.stringify(p)}`;
   if (key !== pk) { setKey(pk); setVals(Object.fromEntries([...PREM_N, ...PREM_T].map(([f]) => [f, show(p[f])]))); }
 
+  const e = c.views[ent];
+  const g = 1 + Number(p.meta_rec_pct ?? 0) / 100;
+  const t = (k: string, cen: Cen) => total(e.cats[k][cen]) ?? 0;
+  const alav: [string, number, string][] = unidade
+    ? [
+        [`Receita ${show(p.meta_rec_pct) || 0}% acima`, (g - 1) * (total(e.der.ll.orc) ?? 0), p.dono_receita],
+        [`CMV ${show(p.cmv_pp) || 0} p.p. menor`, t("cmv", "meta") - g * t("cmv", "orc"), p.dono_cmv],
+        [`CMO ${show(p.cmo_pp) || 0} p.p. menor`, t("cmo", "meta") - g * t("cmo", "orc"), p.dono_cmo],
+        [`Impostos ${show(p.imp_pp) || 0} p.p. menor`, t("impostos", "meta") - g * t("impostos", "orc"), p.dono_impostos],
+        [`Despesas ${show(p.desp_pp) || 0} p.p. menor`, ["mkt", "estrutura", "fixas", "fin"].reduce((s, k) => s + t(k, "meta") - g * t(k, "orc"), 0), p.dono_despesas],
+        ["Novas receitas e economias", t("inic", "meta"), ""],
+      ]
+    : [["Novas receitas e economias", t("inic", "meta"), ""]];
+
   const [ini, setIni] = useState<Row | null>(null);
+  const ents = EMPRESAS;
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <Card title="Metas, caixa e donos">
-        <div className="space-y-3">
-          <Field label="Empresa">
-            <select className={inputCls} value={ent} onChange={(e) => setEnt(e.target.value)}>{EMPRESAS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-          </Field>
-          <div className="grid grid-cols-2 gap-3">
-            {(unidade ? PREM_N : PREM_N.slice(0, 1)).map(([f, l]) => (
-              <Field key={f} label={l}><input inputMode="decimal" className={inputCls} value={vals[f] ?? ""} onChange={(e) => setVals((v) => ({ ...v, [f]: e.target.value }))} /></Field>
-            ))}
-            {(unidade ? PREM_T : PREM_T.slice(0, 1)).map(([f, l]) => (
-              <Field key={f} label={l}><input className={inputCls} value={vals[f] ?? ""} onChange={(e) => setVals((v) => ({ ...v, [f]: e.target.value }))} placeholder="Nome" /></Field>
-            ))}
-          </div>
-          <button
-            className={btnCls}
-            disabled={pending}
-            onClick={() => {
-              const d: Row = { ...p };
-              delete d.id;
-              for (const [f] of unidade ? PREM_N : PREM_N.slice(0, 1)) d[f] = toNum(vals[f] ?? "") ?? 0;
-              for (const [f] of unidade ? PREM_T : PREM_T.slice(0, 1)) d[f] = (vals[f] ?? "").trim();
-              d.nome = p.nome ?? NOME[ent];
-              d.tipo = p.tipo ?? "rest";
-              save("premissas", ent, d);
-            }}
-          >
-            Salvar
-          </button>
-        </div>
-      </Card>
-      <Card title="Novas receitas e economias" action={<button className="inline-flex items-center gap-1 text-[15px] text-[#0071e3]" onClick={() => setIni({ id: "", nome: "", ent: "holding", tipo: "receita", valor_mes: "", inicio: "1", fim: "12", dono: "" })}><Plus className="size-4" /> Nova</button>}>
-        {ini ? (
+    <>
+      <div className="flex flex-wrap items-center gap-3">
+        <Seletor value={ent} onChange={setEnt} opcoes={EMPRESAS} />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card title="Metas, caixa e donos">
           <div className="space-y-3">
-            <Field label="Nome"><input className={inputCls} value={ini.nome} onChange={(e) => setIni({ ...ini, nome: e.target.value })} /></Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Empresa"><select className={inputCls} value={ini.ent} onChange={(e) => setIni({ ...ini, ent: e.target.value })}>{EMPRESAS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
-              <Field label="Tipo"><select className={inputCls} value={ini.tipo} onChange={(e) => setIni({ ...ini, tipo: e.target.value })}><option value="receita">Nova receita</option><option value="economia">Economia</option></select></Field>
-              <Field label="R$ por mês"><input inputMode="decimal" className={inputCls} value={ini.valor_mes} onChange={(e) => setIni({ ...ini, valor_mes: e.target.value })} /></Field>
-              <Field label="Dono"><input className={inputCls} value={ini.dono} onChange={(e) => setIni({ ...ini, dono: e.target.value })} placeholder="Nome" /></Field>
-              <Field label="De"><select className={inputCls} value={ini.inicio} onChange={(e) => setIni({ ...ini, inicio: e.target.value })}>{MES_LONGO.map((m, i) => <option key={m} value={String(i + 1)}>{m}</option>)}</select></Field>
-              <Field label="Até"><select className={inputCls} value={ini.fim} onChange={(e) => setIni({ ...ini, fim: e.target.value })}>{MES_LONGO.map((m, i) => <option key={m} value={String(i + 1)}>{m}</option>)}</select></Field>
+              {campN.map(([f, l]) => (
+                <Field key={f} label={l}><input inputMode="decimal" className={inputCls} value={vals[f] ?? ""} onChange={(ev) => setVals((v) => ({ ...v, [f]: ev.target.value }))} /></Field>
+              ))}
+              {campT.map(([f, l]) => (
+                <Field key={f} label={l}><input className={inputCls} value={vals[f] ?? ""} onChange={(ev) => setVals((v) => ({ ...v, [f]: ev.target.value }))} placeholder="Nome" /></Field>
+              ))}
+            </div>
+            <button
+              className={btnCls}
+              disabled={pending}
+              onClick={() => {
+                const d: Row = { ...p };
+                delete d.id;
+                for (const [f] of campN) d[f] = toNum(vals[f] ?? "") ?? 0;
+                for (const [f] of campT) d[f] = (vals[f] ?? "").trim();
+                d.nome = p.nome ?? NOMES[ent];
+                d.tipo = p.tipo ?? "rest";
+                save("premissas", ent, d);
+              }}
+            >
+              Salvar
+            </button>
+          </div>
+        </Card>
+        <Card title="Do orçado à meta" sub={`Lucro de ${NOMES[ent]} no ano`}>
+          <ul className="divide-y divide-[#f0f0f2]">
+            <li className="flex items-center justify-between py-2.5 text-[15px]"><span>Lucro orçado</span><span className="tabular-nums">{brl(total(e.der.ll.orc))}</span></li>
+            {alav.filter(([, v]) => Math.abs(v) >= 1).map(([n, v, who]) => (
+              <li key={n} className="flex items-center gap-3 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[15px]">{n}</div>
+                  {who !== "" || unidade ? <div className="text-[13px] text-[#86868b]">{who || "Sem dono"}</div> : null}
+                </div>
+                <div className={cn("text-[15px] font-medium tabular-nums", v >= 0 ? "text-[#248a3d]" : "text-[#ff3b30]")}>{v >= 0 ? "+" : ""}{brl(v)}</div>
+              </li>
+            ))}
+            <li className="flex items-center justify-between py-2.5 text-[15px] font-semibold"><span>Lucro na meta</span><span className="tabular-nums">{brl(total(e.der.ll.meta))}</span></li>
+          </ul>
+        </Card>
+      </div>
+      <Card
+        title="Novas receitas, economias e mútuos"
+        sub="Receitas e economias entram só na meta. Mútuos e distribuições movem caixa entre as empresas e se anulam no consolidado."
+        action={<button className="inline-flex items-center gap-1 text-[15px] text-[#0071e3]" onClick={() => setIni({ id: "", nome: "", ent: "holding", destino: "", tipo: "receita", valor_mes: "", inicio: "1", fim: "12", dono: "" })}><Plus className="size-4" /> Nova</button>}
+      >
+        {ini ? (
+          <div className="max-w-2xl space-y-3">
+            <Field label="Nome"><input className={inputCls} value={ini.nome} onChange={(ev) => setIni({ ...ini, nome: ev.target.value })} /></Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Tipo"><select className={inputCls} value={ini.tipo} onChange={(ev) => setIni({ ...ini, tipo: ev.target.value })}><option value="receita">Nova receita</option><option value="economia">Economia</option><option value="transferencia">Mútuo ou distribuição</option></select></Field>
+              <Field label={ini.tipo === "transferencia" ? "Sai de" : "Empresa"}><select className={inputCls} value={ini.ent} onChange={(ev) => setIni({ ...ini, ent: ev.target.value })}>{ents.map((v) => <option key={v} value={v}>{NOMES[v]}</option>)}</select></Field>
+              {ini.tipo === "transferencia" ? (
+                <Field label="Vai para"><select className={inputCls} value={ini.destino || ""} onChange={(ev) => setIni({ ...ini, destino: ev.target.value })}><option value="">Escolha</option>{ents.filter((v) => v !== ini.ent).map((v) => <option key={v} value={v}>{NOMES[v]}</option>)}</select></Field>
+              ) : null}
+              <Field label="R$ por mês"><input inputMode="decimal" className={inputCls} value={ini.valor_mes} onChange={(ev) => setIni({ ...ini, valor_mes: ev.target.value })} /></Field>
+              <Field label="Dono"><input className={inputCls} value={ini.dono} onChange={(ev) => setIni({ ...ini, dono: ev.target.value })} placeholder="Nome" /></Field>
+              <Field label="De"><select className={inputCls} value={ini.inicio} onChange={(ev) => setIni({ ...ini, inicio: ev.target.value })}>{MES_LONGO.map((m, i) => <option key={m} value={String(i + 1)}>{m}</option>)}</select></Field>
+              <Field label="Até"><select className={inputCls} value={ini.fim} onChange={(ev) => setIni({ ...ini, fim: ev.target.value })}>{MES_LONGO.map((m, i) => <option key={m} value={String(i + 1)}>{m}</option>)}</select></Field>
             </div>
             <div className="flex flex-wrap items-center gap-3">
               <button
                 className={btnCls}
-                disabled={pending || !String(ini.nome).trim() || toNum(String(ini.valor_mes)) == null}
+                disabled={pending || !String(ini.nome).trim() || toNum(String(ini.valor_mes)) == null || (ini.tipo === "transferencia" && !ini.destino)}
                 onClick={() => {
                   const id = ini.id || (String(ini.nome).toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 40) || "item") + "_" + Date.now().toString(36);
                   const inicio = Number(ini.inicio), fim = Math.max(inicio, Number(ini.fim));
-                  save("iniciativas", id, { nome: String(ini.nome).trim(), ent: ini.ent, tipo: ini.tipo, valor_mes: toNum(String(ini.valor_mes)), inicio, fim, dono: String(ini.dono ?? "").trim(), status: ini.status ?? "", obs: ini.obs ?? "" }, () => setIni(null));
+                  save("iniciativas", id, { nome: String(ini.nome).trim(), ent: ini.ent, destino: ini.tipo === "transferencia" ? ini.destino : "", tipo: ini.tipo, valor_mes: toNum(String(ini.valor_mes)), inicio, fim, dono: String(ini.dono ?? "").trim(), status: ini.status ?? "", obs: ini.obs ?? "" }, () => setIni(null));
                 }}
               >
                 Salvar
@@ -530,15 +880,16 @@ function Ajustes({ docs }: { docs: Docs }) {
             </div>
           </div>
         ) : (
-          <ul className="-mx-2 divide-y divide-[#f0f0f2]">
+          <ul className="-mx-2 grid gap-x-6 divide-y divide-[#f0f0f2] lg:grid-cols-2 lg:divide-y-0">
             {docs.iniciativas.filter((x) => x.ent).map((x) => {
               const n = Math.max(0, Number(x.fim ?? 12) - Number(x.inicio ?? 1) + 1);
+              const tr = x.tipo === "transferencia";
               return (
-                <li key={x.id}>
+                <li key={x.id} className="lg:border-b lg:border-[#f0f0f2]">
                   <button className="flex w-full items-center gap-3 rounded-[12px] px-2 py-3 text-left hover:bg-[#f5f5f7]" onClick={() => setIni({ ...x, valor_mes: show(x.valor_mes), inicio: String(x.inicio ?? 1), fim: String(x.fim ?? 12) })}>
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-[15px]">{x.nome}</div>
-                      <div className="truncate text-[13px] text-[#86868b]">{NOME[x.ent] ?? x.ent} · {x.dono || "Sem dono"}</div>
+                      <div className="truncate text-[13px] text-[#86868b]">{tr ? `${NOMES[x.ent]} → ${NOMES[x.destino] ?? "?"}` : NOMES[x.ent] ?? x.ent} · {x.dono || "Sem dono"}</div>
                     </div>
                     <div className="text-right tabular-nums">
                       <div className="text-[15px] font-medium">{brl(Number(x.valor_mes ?? 0) * n)}</div>
@@ -552,6 +903,6 @@ function Ajustes({ docs }: { docs: Docs }) {
           </ul>
         )}
       </Card>
-    </div>
+    </>
   );
 }

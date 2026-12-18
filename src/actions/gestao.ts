@@ -11,7 +11,7 @@ import { fail, msg } from "./_helpers";
 const colecao = z.enum(["premissas", "iniciativas", "real_mes", "real_sem"]);
 const docId = z.string().regex(/^[a-z0-9_-]{1,80}$/, "Identificador inválido.");
 const value = z.union([z.string().max(400), z.number().finite(), z.null()]);
-const data = z.record(z.string().regex(/^[a-z_]{1,40}$/), value).refine((d) => Object.keys(d).length <= 40, "Campos demais.");
+const data = z.record(z.string().regex(/^[a-z0-9_]{1,60}$/), value).refine((d) => Object.keys(d).length <= 300, "Campos demais.");
 
 /** Salva (cria ou substitui) um registro da Gestão 2027. Só administradores. */
 export async function saveGestaoDoc(c: string, id: string, d: Record<string, unknown>): Promise<ActionResult> {

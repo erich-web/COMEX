@@ -1,7 +1,6 @@
 import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import base from "@/lib/gestao/base_rest.json";
-import outras from "@/lib/gestao/caixa_outras.json";
+import base from "@/lib/gestao/plano_base.json";
 import { GestaoApp, type Docs } from "./gestao-app";
 
 export const metadata = { title: "Gestão 2027" };
@@ -16,5 +15,5 @@ export default async function GestaoPage() {
     const k = r.colecao as keyof Docs;
     if (docs[k] && r.data && typeof r.data === "object" && !Array.isArray(r.data)) docs[k].push({ ...(r.data as Record<string, unknown>), id: r.id });
   }
-  return <GestaoApp base={base.rows} outras={outras.rows} docs={docs} loadError={error ? "Não foi possível ler os dados da gestão." : null} />;
+  return <GestaoApp base={base} docs={docs} loadError={error ? "Não foi possível ler os dados da gestão." : null} />;
 }

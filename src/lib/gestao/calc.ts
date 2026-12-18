@@ -1,154 +1,435 @@
-/* eslint-disable @typescript-eslint/no-explicit-any, prefer-const */
-// Gestão 2027 — cálculo de Orçamento, Meta e Realizado (puro, sem acesso a dados).
+/* eslint-disable @typescript-eslint/no-explicit-any */
+// Gestão 2027: DRE e caixa por empresa e do grupo, em quatro cenários
+// (orçado, meta, realizado e forecast). Cálculo puro, sem acesso a dados.
+
 type R = Record<string, any>;
+export type Serie = (number | null)[];
+export type Cen = "orc" | "meta" | "real" | "fc";
+export type Linha = { k: string; cat: string; nome: string; sub: boolean; orc: number[]; meta: number[]; real: Serie; fc: number[]; v26: number[] | null };
+export type Empresa = {
+  ent: string; nome: string; tipo: string; dono: string;
+  caixa_ini: number; caixa_min: number;
+  fechado: boolean[]; // mês com realizado lançado
+  cats: Record<string, Linha>; subs: Linha[];
+  der: Record<string, Record<Cen, Serie>>; // linhas calculadas (margem, lucro, caixa...)
+  notas: Record<string, string>; // `${cat}_${mes}` -> comentário do dono
+  faltando: Record<number, string[]>; // categorias sem realizado num mês fechado
+};
+
 export const BONUS_PCT = 0.15; // Erich: 15% do lucro acima do orçamento
-export const ORDEM = ['campos','amauri','mamma','nami','bambam','casa_amauri','catering','properties','empreendimentos','holding'];
-export const MESES = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
-function num(v: any): number | null{ if(v===null||v===undefined||v==='') return null; let n=Number(String(v).replace(',','.')); return isFinite(n)?n:null; }
-function n0(v: any): number{ let n=num(v); return n===null?0:n; }
+export const ORDEM = ["campos", "amauri", "mamma", "nami", "bambam", "casa_amauri", "catering", "properties", "empreendimentos", "holding"];
+export const UNIDADES = ORDEM.slice(0, 7);
+export const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+export const ALUGUEL_PROP = "fixas_aluguel_rpe_properties"; // Campos paga aluguel à Properties
+const RECEITA_PROP = "receita_alugueis_e_receitas";
 
-export function planoFn(base: R[], prem: R[], outras: R[], inic: R[], real: R[]): R[]{
-  let P: R={}; (prem||[]).forEach(function(p: any){ P[p.id]=p; });
-  let RM: R={}; (real||[]).forEach(function(r: any){ RM[r.ent+'_'+Number(r.mes)]=r; });
-  let I=(inic||[]).filter(function(i: any){ return i.ent && num(i.valor_mes)!==null; });
-  function inicVal(ent: string,m: number){ let s=0; I.forEach(function(i: any){ if(i.ent===ent && m>=n0(i.inicio||1) && m<=n0(i.fim||12)) s+=n0(i.valor_mes); }); return s; }
-  let dir: R={}, rec: R={}; (base||[]).forEach(function(b: any){ let k=b.ent; (dir[k]=dir[k]||[])[Number(b.mes)-1]=b; rec[k]=(rec[k]||0)+n0(b.receita); });
-  let out: R[]=[];
-  ORDEM.forEach(function(ent: any){
-    let p=P[ent]; if(!p) return;
-    let tipo=p.tipo, caixa0=n0(p.caixa_inicial), co=caixa0, cm=caixa0, cr=caixa0, realOk=true;
-    for(let m=1;m<=12;m++){
-      let r: R={ent:ent,nome:p.nome,tipo:tipo,mes:m,mes_nome:MESES[m-1]};
-      if(tipo==='rest'||tipo==='evento'){
-        let b=dir[ent][m-1], f=n0(p.orc_receita)/rec[ent], g=1+n0(p.meta_rec_pct)/100;
-        let rO=n0(b.receita)*f, rM=rO*g, pc=function(k: string){ return b.receita? n0(b[k])/n0(b.receita):0; };
-        let desp=pc('mkt')+pc('estrutura')+pc('fixas')+pc('fin');
-        r.orc_rec=rO; r.orc_cmv=rO*pc('cmv'); r.orc_cmo=rO*pc('cmo'); r.orc_imp=rO*pc('impostos'); r.orc_desp=rO*desp; r.orc_ir=rO*pc('ir');
-        r.meta_rec=rM; r.meta_cmv=rM*(pc('cmv')-n0(p.cmv_pp)/100); r.meta_cmo=rM*(pc('cmo')-n0(p.cmo_pp)/100); r.meta_imp=rM*(pc('impostos')-n0(p.imp_pp)/100); r.meta_desp=rM*(desp-n0(p.desp_pp)/100); r.meta_ir=rM*pc('ir');
-        r.orc_ll=r.orc_rec-r.orc_cmv-r.orc_cmo-r.orc_imp-r.orc_desp-r.orc_ir;
-        let ini=inicVal(ent,m);
-        r.meta_ll=r.meta_rec-r.meta_cmv-r.meta_cmo-r.meta_imp-r.meta_desp-r.meta_ir+ini;
-        r.inic=ini;
-        let inv=n0(b.capex)+n0(b.amort)-n0(b.emprest);
-        r.invest=inv; r.orc_fcl=r.orc_ll-inv; r.meta_fcl=r.meta_ll-inv;
-        // pontes (R$ de lucro): volume e alavancas
-        r.lv_volume=(rM-rO)*(r.orc_rec? r.orc_ll/r.orc_rec:0);
-        r.lv_cmv=rM*n0(p.cmv_pp)/100; r.lv_cmo=rM*n0(p.cmo_pp)/100; r.lv_imp=rM*n0(p.imp_pp)/100; r.lv_desp=rM*n0(p.desp_pp)/100;
-        r.rec_26=b.receita_26==null?null:Number(b.receita_26); r.ll_26=b.lucro_26==null?null:Number(b.lucro_26);
-      } else if(tipo==='holding'){
-        r.orc_rec=0; r.meta_rec=0; r.orc_ll=0; r.inic=inicVal(ent,m); r.meta_ll=r.inic; r.orc_fcl=0; r.meta_fcl=r.inic;
-      } else {
-        let lines=(outras||[]).filter(function(o: any){ return o.ent===ent && Number(o.mes)===m; });
-        let res=0, recv=0; lines.forEach(function(o: any){ res+=n0(o.valor); if(o.linha==='Aluguéis e receitas') recv+=n0(o.valor); });
-        r.inic=inicVal(ent,m);
-        r.orc_rec=recv; r.meta_rec=recv+Math.max(0,r.inic); r.orc_ll=res; r.meta_ll=res+r.inic; r.orc_fcl=res; r.meta_fcl=res+r.inic;
-      }
-      co+=r.orc_fcl; cm+=r.meta_fcl; r.orc_caixa=co; r.meta_caixa=cm; r.caixa_ini=caixa0;
-      let x=RM[ent+'_'+m];
-      if(x && num(x.receita)!==null){
-        r.real_rec=n0(x.receita);
-        if(tipo==='rest'||tipo==='evento'){
-          r.real_cmv=num(x.cmv); r.real_cmo=num(x.cmo); r.real_imp=num(x.impostos); r.real_desp=num(x.despesas); r.real_ir=num(x.ir);
-        }
-        r.real_ll= num(x.resultado)!==null? num(x.resultado) : r.real_rec-n0(x.cmv)-n0(x.cmo)-n0(x.impostos)-n0(x.despesas)-n0(x.ir);
-        r.real_fcl=r.real_ll-n0(x.invest);
-        if(realOk){ cr+=r.real_fcl; }
-        r.real_caixa = num(x.caixa_final)!==null? num(x.caixa_final) : (realOk? cr : null);
-        if(num(x.caixa_final)!==null){ cr=n0(x.caixa_final); }
-      } else { realOk=false; r.real_rec=null; r.real_ll=null; r.real_fcl=null; r.real_caixa=null; }
-      out.push(r);
+/** Linhas lançáveis do DRE e do caixa, na ordem em que aparecem. */
+export const CATS: { k: string; nome: string; dono?: string; custo?: boolean }[] = [
+  { k: "receita", nome: "Receita bruta", dono: "dono_receita" },
+  { k: "cmv", nome: "CMV", dono: "dono_cmv", custo: true },
+  { k: "cmo", nome: "CMO (mão de obra)", dono: "dono_cmo", custo: true },
+  { k: "impostos", nome: "Impostos sobre vendas", dono: "dono_impostos", custo: true },
+  { k: "mkt", nome: "Marketing", dono: "dono_despesas", custo: true },
+  { k: "estrutura", nome: "Estrutura", dono: "dono_despesas", custo: true },
+  { k: "fixas", nome: "Despesas fixas", dono: "dono_despesas", custo: true },
+  { k: "fin", nome: "Despesas financeiras", dono: "dono_despesas", custo: true },
+  { k: "deprec", nome: "Depreciação e juros de financiamento", custo: true },
+  { k: "ir", nome: "IR e CSLL", custo: true },
+  { k: "inic", nome: "Novas receitas e economias" },
+  { k: "capex", nome: "CAPEX", custo: true },
+  { k: "emprest", nome: "Empréstimos tomados" },
+  { k: "amort", nome: "Amortizações", custo: true },
+  { k: "transf", nome: "Mútuos e distribuições" },
+];
+export const CAT_NOME: Record<string, string> = Object.fromEntries(CATS.map((c) => [c.k, c.nome]));
+export const CUSTO = new Set(CATS.filter((c) => c.custo).map((c) => c.k));
+
+/** Estrutura do DRE: linhas lançáveis (cat) e totais calculados (der). */
+export const DRE: { k: string; nome: string; tipo: "cat" | "der"; forte?: boolean }[] = [
+  { k: "receita", nome: "Receita bruta", tipo: "cat", forte: true },
+  { k: "cmv", nome: "CMV", tipo: "cat" },
+  { k: "cmo", nome: "CMO (mão de obra)", tipo: "cat" },
+  { k: "impostos", nome: "Impostos sobre vendas", tipo: "cat" },
+  { k: "mb", nome: "Margem bruta", tipo: "der", forte: true },
+  { k: "mkt", nome: "Marketing", tipo: "cat" },
+  { k: "estrutura", nome: "Estrutura", tipo: "cat" },
+  { k: "fixas", nome: "Despesas fixas", tipo: "cat" },
+  { k: "fin", nome: "Despesas financeiras", tipo: "cat" },
+  { k: "ebitda", nome: "Resultado operacional", tipo: "der", forte: true },
+  { k: "deprec", nome: "Depreciação e juros de financiamento", tipo: "cat" },
+  { k: "ir", nome: "IR e CSLL", tipo: "cat" },
+  { k: "inic", nome: "Novas receitas e economias", tipo: "cat" },
+  { k: "ll", nome: "Lucro líquido", tipo: "der", forte: true },
+  { k: "capex", nome: "CAPEX", tipo: "cat" },
+  { k: "emprest", nome: "Empréstimos tomados", tipo: "cat" },
+  { k: "amort", nome: "Amortizações", tipo: "cat" },
+  { k: "fcl", nome: "Fluxo de caixa livre", tipo: "der", forte: true },
+  { k: "transf", nome: "Mútuos e distribuições", tipo: "cat" },
+  { k: "caixa", nome: "Caixa no fim do mês", tipo: "der", forte: true },
+];
+
+const Z = () => Array(12).fill(0) as number[];
+function num(v: any): number | null {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(String(v).replace(",", "."));
+  return Number.isFinite(n) ? n : null;
+}
+const n0 = (v: any) => num(v) ?? 0;
+const sum = (a: Serie) => a.reduce((s: number, x) => s + (x ?? 0), 0);
+
+type Base = { ents: Record<string, { tipo: string; cats: { k: string; v: number[]; v26: number[] | null }[]; subs: { k: string; cat: string; nome: string; v: number[]; v26: number[] | null }[] }> };
+
+/** Iniciativas por empresa e mês (novas receitas e economias entram só na meta). */
+function inicMes(inic: R[], ent: string): number[] {
+  const out = Z();
+  for (const i of inic || []) {
+    if (i.ent !== ent || i.tipo === "transferencia") continue;
+    const v = num(i.valor_mes);
+    if (v === null) continue;
+    for (let m = 1; m <= 12; m++) if (m >= n0(i.inicio || 1) && m <= n0(i.fim || 12)) out[m - 1] += v;
+  }
+  return out;
+}
+/** Mútuos e distribuições planejados: sai da origem (ent) e entra no destino. */
+function transfMes(inic: R[], ent: string): number[] {
+  const out = Z();
+  for (const i of inic || []) {
+    if (i.tipo !== "transferencia") continue;
+    const v = num(i.valor_mes);
+    if (v === null) continue;
+    for (let m = 1; m <= 12; m++) {
+      if (m < n0(i.inicio || 1) || m > n0(i.fim || 12)) continue;
+      if (i.ent === ent) out[m - 1] -= v;
+      if (i.destino === ent) out[m - 1] += v;
     }
-  });
-  return out;
-}
-
-export function entsFn(plano: R[], prem: R[]): R[]{
-  let P: R={}; (prem||[]).forEach(function(p: any){ P[p.id]=p; });
-  let by: R={}; (plano||[]).forEach(function(r: any){ (by[r.ent]=by[r.ent]||[]).push(r); });
-  let out: R[]=[];
-  ORDEM.forEach(function(ent: any){
-    let rs=by[ent]; if(!rs) return; let p=P[ent]||{};
-    let s=function(k: string,f?: any){ return rs.filter(f||function(){return true;}).reduce(function(a: any,r: any){ return a+(r[k]||0); },0); };
-    let rr=rs.filter(function(r: any){ return r.real_rec!==null; }), has=function(r: any){ return r.real_rec!==null; };
-    let o: R={ent:ent,nome:rs[0].nome,tipo:rs[0].tipo,dono:p.dono||'',
-      orc_rec:s('orc_rec'),meta_rec:s('meta_rec'),orc_ll:s('orc_ll'),meta_ll:s('meta_ll'),orc_fcl:s('orc_fcl'),meta_fcl:s('meta_fcl'),
-      caixa_ini:rs[0].caixa_ini,orc_caixa_dez:rs[11].orc_caixa,meta_caixa_dez:rs[11].meta_caixa,
-      n_real:rr.length, real_rec:rr.length?s('real_rec',has):null, real_ll:rr.length?s('real_ll',has):null,
-      orc_rec_ytd:s('orc_rec',has), meta_rec_ytd:s('meta_rec',has), orc_ll_ytd:s('orc_ll',has), meta_ll_ytd:s('meta_ll',has),
-      lv_volume:s('lv_volume'),lv_cmv:s('lv_cmv'),lv_cmo:s('lv_cmo'),lv_imp:s('lv_imp'),lv_desp:s('lv_desp'),inic:s('inic'),
-      rec_26:s('rec_26'),ll_26:s('ll_26')};
-    let mo=rs.reduce(function(a: any,r: any){ return r.orc_caixa<a.orc_caixa?r:a; },rs[0]), mm=rs.reduce(function(a: any,r: any){ return r.meta_caixa<a.meta_caixa?r:a; },rs[0]);
-    o.orc_caixa_min=mo.orc_caixa; o.orc_caixa_min_mes=mo.mes_nome; o.meta_caixa_min=mm.meta_caixa; o.meta_caixa_min_mes=mm.mes_nome;
-    o.orc_mll=o.orc_rec? o.orc_ll/o.orc_rec:null; o.meta_mll=o.meta_rec? o.meta_ll/o.meta_rec:null;
-    o.ating_rec = o.real_rec!==null && o.meta_rec_ytd? o.real_rec/o.meta_rec_ytd : null;
-    o.ating_ll = o.real_ll!==null && o.meta_ll_ytd? o.real_ll/o.meta_ll_ytd : null;
-    let bon=(o.tipo==='rest'||o.tipo==='evento');
-    o.bonus_meta = bon? BONUS_PCT*Math.max(0,o.meta_ll-o.orc_ll) : null;
-    o.bonus_real = bon && o.real_ll!==null? BONUS_PCT*Math.max(0,o.real_ll-o.orc_ll_ytd) : null;
-    out.push(o);
-  });
-  return out;
-}
-
-export function grupoFn(plano: R[]): R[]{
-  let out: R[]=[];
-  for(let m=1;m<=12;m++){
-    let rs=(plano||[]).filter(function(r: any){ return r.mes===m; });
-    let s=function(k: string,f?: any){ return rs.filter(f||function(){return true;}).reduce(function(a: any,r: any){ return a+(r[k]||0); },0); };
-    let rest=function(r: any){ return r.tipo==='rest'||r.tipo==='evento'; };
-    let allReal=rs.length>0 && rs.every(function(r: any){ return r.tipo==='holding' || r.real_caixa!==null; });
-    let elim = rs.some(function(r: any){return r.ent==='properties';}) && rs.some(function(r: any){return r.ent==='campos';}) ? 120000 : 0;
-    out.push({mes:m,mes_nome:MESES[m-1],
-      orc_rec_rest:s('orc_rec',rest),meta_rec_rest:s('meta_rec',rest),
-      real_rec_rest: rs.filter(rest).every(function(r: any){return r.real_rec!==null;})? s('real_rec',rest):null,
-      orc_rec_grupo:s('orc_rec')-elim, meta_rec_grupo:s('meta_rec')-elim,
-      orc_ll_rest:s('orc_ll',rest),meta_ll_rest:s('meta_ll',rest),
-      orc_fcl:s('orc_fcl'),meta_fcl:s('meta_fcl'),
-      orc_caixa:s('orc_caixa'),meta_caixa:s('meta_caixa'),
-      real_caixa: allReal? rs.reduce(function(a: any,r: any){ return a+(r.tipo==='holding'? (r.real_caixa!==null?r.real_caixa:r.caixa_ini) : r.real_caixa); },0):null});
   }
   return out;
 }
 
-export function kpiFn(ents: R[], grupo: R[]): R[]{
-  let s=function(k: string,f?: any){ return (ents||[]).filter(f||function(){return true;}).reduce(function(a: any,r: any){ return a+(r[k]||0); },0); };
-  let rest=function(r: any){ return r.tipo==='rest'||r.tipo==='evento'; };
-  let g=grupo||[]; if(!g.length) return [];
-  let mo=g.reduce(function(a: any,r: any){ return r.orc_caixa<a.orc_caixa?r:a; },g[0]), mm=g.reduce(function(a: any,r: any){ return r.meta_caixa<a.meta_caixa?r:a; },g[0]);
-  let reals=(ents||[]).filter(function(e: any){ return rest(e) && e.n_real>0; });
-  return [{
-    orc_rec_rest:s('orc_rec',rest), meta_rec_rest:s('meta_rec',rest),
-    orc_rec_grupo:g.reduce(function(a: any,r: any){return a+r.orc_rec_grupo;},0), meta_rec_grupo:g.reduce(function(a: any,r: any){return a+r.meta_rec_grupo;},0),
-    orc_ll_rest:s('orc_ll',rest), meta_ll_rest:s('meta_ll',rest),
-    orc_mll_rest:s('orc_ll',rest)/s('orc_rec',rest), meta_mll_rest:s('meta_ll',rest)/s('meta_rec',rest),
-    orc_res_outras:s('orc_ll',function(e: any){return e.tipo==='prop'||e.tipo==='emp';}), meta_res_outras:s('meta_ll',function(e: any){return e.tipo==='prop'||e.tipo==='emp';}),
-    caixa_ini:s('caixa_ini'), orc_caixa_dez:g[11].orc_caixa, meta_caixa_dez:g[11].meta_caixa,
-    orc_caixa_min:mo.orc_caixa, orc_caixa_min_mes:mo.mes_nome, meta_caixa_min:mm.meta_caixa, meta_caixa_min_mes:mm.mes_nome,
-    bonus_meta:s('bonus_meta',rest), bonus_real: reals.length? s('bonus_real',rest):null,
-    real_rec_rest: reals.length? reals.reduce(function(a: any,e: any){return a+e.real_rec;},0):null,
-    meta_rec_ytd: reals.length? reals.reduce(function(a: any,e: any){return a+e.meta_rec_ytd;},0):null,
-    rec_26:s('rec_26',rest), ll_26:s('ll_26',rest),
-    lv_imp:s('lv_imp'), inic:s('inic')
-  }];
+/** Totais do DRE a partir das linhas lançáveis de um cenário. */
+function derivar(get: (k: string) => number[], caixaIni: number, caixaFinal?: Serie): Record<string, number[]> {
+  const c = (k: string) => get(k);
+  const mb = Z(), ebitda = Z(), ll = Z(), fcl = Z(), caixa = Z();
+  let cx = caixaIni;
+  for (let m = 0; m < 12; m++) {
+    mb[m] = c("receita")[m] + c("cmv")[m] + c("cmo")[m] + c("impostos")[m];
+    ebitda[m] = mb[m] + c("mkt")[m] + c("estrutura")[m] + c("fixas")[m] + c("fin")[m];
+    ll[m] = ebitda[m] + c("deprec")[m] + c("ir")[m] + c("inic")[m];
+    fcl[m] = ll[m] + c("capex")[m] + c("emprest")[m] + c("amort")[m];
+    cx += fcl[m] + c("transf")[m];
+    if (caixaFinal && caixaFinal[m] != null) cx = caixaFinal[m] as number;
+    caixa[m] = cx;
+  }
+  return { mb, ebitda, ll, fcl, caixa };
 }
 
-export function mondayOf(d: Date): Date{ let x=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate())); let w=(x.getUTCDay()+6)%7; x.setUTCDate(x.getUTCDate()-w); return x; }
-export function iso(d: Date): string{ return d.toISOString().slice(0,10); }
-export function semanasFn(plano: R[], sem: R[]): R[]{
-  let S: R={}; (sem||[]).forEach(function(s: any){ S[s.ent+'_'+s.semana]=s; });
-  let by: R={}; (plano||[]).forEach(function(r: any){ if(r.tipo==='rest'||r.tipo==='evento') (by[r.ent]=by[r.ent]||[])[r.mes-1]=r; });
-  let out: R[]=[], start=mondayOf(new Date(Date.UTC(2027,0,1)));
-  Object.keys(by).forEach(function(ent: any){
-    for(let w=0;w<53;w++){
-      let d0=new Date(start.getTime()+w*7*864e5); if(d0.getUTCFullYear()>2027) break;
-      let o=0,mt=0,days=0,mes=null;
-      for(let i=0;i<7;i++){ let d=new Date(d0.getTime()+i*864e5); if(d.getUTCFullYear()!==2027) continue;
-        let m=d.getUTCMonth(), dim=new Date(Date.UTC(2027,m+1,0)).getUTCDate(), r=by[ent][m];
-        o+=r.orc_rec/dim; mt+=r.meta_rec/dim; days++; if(mes===null||i===3) mes=m+1; }
-      let k=iso(d0), x=S[ent+'_'+k];
-      let dd=new Date(d0.getTime()+6*864e5);
-      out.push({ent:ent,semana:k,rotulo:String(d0.getUTCDate()).padStart(2,'0')+'/'+String(d0.getUTCMonth()+1).padStart(2,'0')+'–'+String(dd.getUTCDate()).padStart(2,'0')+'/'+String(dd.getUTCMonth()+1).padStart(2,'0'),mes:mes,dias:days,orc_rec:o,meta_rec:mt,real_rec:x&&num(x.receita)!==null?num(x.receita):null});
+/** Monta as empresas com orçado, meta, realizado e forecast por linha e mês. */
+export function modeloFn(base: Base, prem: R[], inic: R[], real: R[], restoPor: "orc" | "meta" = "orc"): Empresa[] {
+  const P: R = Object.fromEntries((prem || []).map((p) => [p.id, p]));
+  const RM: R = {};
+  for (const r of real || []) RM[`${r.ent}_${Number(r.mes)}`] = r;
+  const out: Empresa[] = [];
+
+  for (const ent of ORDEM) {
+    const p = P[ent];
+    if (!p) continue;
+    const b = base.ents[ent];
+    const tipo = p.tipo || b?.tipo || "holding";
+    const unidade = tipo === "rest" || tipo === "evento";
+    const baseCat = (k: string) => b?.cats.find((c) => c.k === k);
+    const recBase = sum(baseCat("receita")?.v ?? []);
+    const f = unidade && recBase ? n0(p.orc_receita) / recBase : 1;
+    const g = 1 + n0(p.meta_rec_pct) / 100;
+    const escala = (k: string) => (unidade && !["capex", "emprest", "amort"].includes(k) ? f : 1);
+
+    // orçado por categoria
+    const orc: Record<string, number[]> = {};
+    for (const c of CATS) orc[c.k] = (baseCat(c.k)?.v ?? Z()).map((v) => v * escala(c.k));
+    orc.inic = Z();
+    orc.transf = transfMes(inic, ent);
+
+    // meta por categoria
+    const meta: Record<string, number[]> = {};
+    for (const c of CATS) meta[c.k] = orc[c.k].slice();
+    meta.inic = inicMes(inic, ent);
+    if (unidade) {
+      const despK = ["mkt", "estrutura", "fixas", "fin"];
+      for (let m = 0; m < 12; m++) {
+        const rO = orc.receita[m], rM = rO * g;
+        meta.receita[m] = rM;
+        for (const [k, pp] of [["cmv", "cmv_pp"], ["cmo", "cmo_pp"], ["impostos", "imp_pp"]] as const) meta[k][m] = rO ? rM * (orc[k][m] / rO + n0(p[pp]) / 100) : 0;
+        const dO = despK.reduce((s, k) => s + orc[k][m], 0);
+        const dM = rO ? rM * (dO / rO + n0(p.desp_pp) / 100) : 0;
+        for (const k of despK) meta[k][m] = dO ? (dM * orc[k][m]) / dO : 0;
+        meta.deprec[m] = orc.deprec[m] * g;
+        meta.ir[m] = orc.ir[m] * g;
+      }
     }
-  });
+
+    // realizado
+    const subsBase = b?.subs ?? [];
+    const fechado: boolean[] = [], faltando: Record<number, string[]> = {}, notas: Record<string, string> = {};
+    const real: Record<string, Serie> = {};
+    for (const c of CATS) real[c.k] = Array(12).fill(null);
+    const caixaFinal: Serie = Array(12).fill(null);
+    const realSub: Record<string, Serie> = {};
+    for (let m = 1; m <= 12; m++) {
+      const x = RM[`${ent}_${m}`];
+      const temLinha = !!x && Object.keys(x).some((k) => k !== "mes" && k !== "ent" && k !== "id" && !k.startsWith("nota_") && num(x[k]) !== null);
+      fechado.push(temLinha);
+      if (!x) continue;
+      for (const [k, v] of Object.entries(x)) if (k.startsWith("nota_") && v) notas[`${k.slice(5)}_${m}`] = String(v);
+      if (!temLinha) continue;
+      if (num(x.caixa_final) !== null) caixaFinal[m - 1] = num(x.caixa_final);
+      for (const c of CATS) {
+        let v = num(x[c.k]);
+        if (v === null) {
+          const subs = Object.keys(x).filter((k) => k.startsWith(c.k + "_") && num(x[k]) !== null);
+          if (subs.length) v = subs.reduce((s, k) => s + n0(x[k]), 0);
+        }
+        real[c.k][m - 1] = v;
+      }
+      for (const k of Object.keys(x)) {
+        const v = num(x[k]);
+        if (v === null || !k.includes("_") || k.startsWith("nota_") || k === "caixa_final") continue;
+        (realSub[k] ??= Array(12).fill(null))[m - 1] = v;
+      }
+      const relevantes = unidade ? ["receita", "cmv", "cmo", "impostos", "mkt", "estrutura", "fixas", "fin", "ir"] : ["receita"];
+      const f2 = relevantes.filter((k) => real[k][m - 1] === null);
+      if (f2.length) faltando[m] = f2;
+    }
+
+    // forecast: meses fechados pelo realizado (o que faltar, pelo orçado); demais pelo orçado ou pela meta
+    const fcCat: Record<string, number[]> = {};
+    for (const c of CATS) fcCat[c.k] = Z().map((_, i) => (fechado[i] ? (real[c.k][i] ?? (c.k === "transf" ? orc.transf[i] : orc[c.k][i])) : restoPor === "meta" ? meta[c.k][i] : orc[c.k][i]));
+
+    const cats: Record<string, Linha> = {};
+    for (const c of CATS) cats[c.k] = { k: c.k, cat: c.k, nome: c.nome, sub: false, orc: orc[c.k], meta: meta[c.k], real: real[c.k], fc: fcCat[c.k], v26: baseCat(c.k)?.v26 ?? null };
+
+    const subs: Linha[] = subsBase.map((s) => {
+      const e = escala(s.cat);
+      const o = s.v.map((v) => v * e);
+      const share = (cen: number[], i: number) => (orc[s.cat][i] ? (o[i] * cen[i]) / orc[s.cat][i] : 0);
+      const mt = o.map((_, i) => share(meta[s.cat], i));
+      const rs = realSub[s.k] ?? Array(12).fill(null);
+      const fc = o.map((_, i) => (fechado[i] ? (rs[i] ?? share(fcCat[s.cat], i)) : share(fcCat[s.cat], i)));
+      return { k: s.k, cat: s.cat, nome: s.nome, sub: true, orc: o, meta: mt, real: rs, fc, v26: s.v26 };
+    });
+
+    const caixa_ini = n0(p.caixa_inicial);
+    const get = (cen: "orc" | "meta" | "fc") => (k: string) => cats[k][cen];
+    const dO = derivar(get("orc"), caixa_ini), dM = derivar(get("meta"), caixa_ini), dF = derivar(get("fc"), caixa_ini, caixaFinal);
+    const der: Empresa["der"] = {};
+    for (const k of ["mb", "ebitda", "ll", "fcl", "caixa"]) der[k] = { orc: dO[k], meta: dM[k], fc: dF[k], real: dF[k].map((v, i) => (fechado[i] ? v : null)) };
+
+    out.push({ ent, nome: p.nome || ent, tipo, dono: p.dono || "", caixa_ini, caixa_min: n0(p.caixa_min), fechado, cats, subs, der, notas, faltando });
+  }
   return out;
+}
+
+/** Soma empresas. Com elim, tira do consolidado o aluguel que a Campos paga à Properties. */
+export function somarFn(ents: Empresa[], nome: string, elim: boolean): Empresa {
+  const cats: Record<string, Linha> = {};
+  const add = (a: Serie, b: Serie, nullable: boolean): Serie => a.map((x, i) => (nullable && x === null && b[i] === null ? null : (x ?? 0) + (b[i] ?? 0)));
+  const fechado = Z().map((_, i) => ents.length > 0 && ents.every((e) => e.tipo === "holding" || e.fechado[i]));
+  for (const c of CATS) {
+    const l: Linha = { k: c.k, cat: c.k, nome: c.nome, sub: false, orc: Z(), meta: Z(), real: Array(12).fill(null), fc: Z(), v26: ents.some((e) => e.cats[c.k].v26) ? Z() : null };
+    for (const e of ents) {
+      const x = e.cats[c.k];
+      l.orc = add(l.orc, x.orc, false) as number[];
+      l.meta = add(l.meta, x.meta, false) as number[];
+      l.fc = add(l.fc, x.fc, false) as number[];
+      l.real = add(l.real, x.real, true);
+      if (l.v26 && x.v26) l.v26 = add(l.v26, x.v26, false) as number[];
+    }
+    l.real = l.real.map((v, i) => (fechado[i] ? v : null));
+    cats[c.k] = l;
+  }
+  const sm: Record<string, Linha> = {};
+  for (const e of ents)
+    for (const s of e.subs) {
+      const t = (sm[s.k] ??= { ...s, orc: Z(), meta: Z(), real: Array(12).fill(null), fc: Z(), v26: s.v26 ? Z() : null });
+      t.orc = add(t.orc, s.orc, false) as number[];
+      t.meta = add(t.meta, s.meta, false) as number[];
+      t.fc = add(t.fc, s.fc, false) as number[];
+      t.real = add(t.real, s.real, true);
+      if (t.v26 && s.v26) t.v26 = add(t.v26, s.v26, false) as number[];
+    }
+  const subs = Object.values(sm);
+
+  const campos = ents.find((e) => e.ent === "campos"), prop = ents.find((e) => e.ent === "properties");
+  if (elim && campos && prop) {
+    const al = campos.subs.find((s) => s.k === ALUGUEL_PROP);
+    if (al) {
+      for (const cen of ["orc", "meta", "fc", "real"] as const) {
+        const a = (al[cen] as Serie).map((v, i) => (cen === "real" ? (fechado[i] ? -(v ?? al.orc[i]) : null) : -(v ?? 0)));
+        const ajusta = (l: Linha | undefined, sinal: number) => {
+          if (!l) return;
+          (l as any)[cen] = (l[cen] as Serie).map((v, i) => (v === null || a[i] === null ? v : v + sinal * (a[i] as number)));
+        };
+        ajusta(cats.receita, -1);
+        ajusta(cats.fixas, +1);
+        ajusta(sm[ALUGUEL_PROP], +1);
+        ajusta(sm[RECEITA_PROP], -1);
+      }
+    }
+  }
+
+  const caixa_ini = ents.reduce((s, e) => s + e.caixa_ini, 0);
+  const get = (cen: "orc" | "meta" | "fc") => (k: string) => cats[k][cen];
+  const dO = derivar(get("orc"), caixa_ini), dM = derivar(get("meta"), caixa_ini);
+  const cxFc = Z().map((_, i) => ents.reduce((s, e) => s + (e.der.caixa.fc[i] ?? 0), 0));
+  const dF = derivar(get("fc"), caixa_ini, cxFc);
+  const der: Empresa["der"] = {};
+  for (const k of ["mb", "ebitda", "ll", "fcl", "caixa"]) der[k] = { orc: dO[k], meta: dM[k], fc: dF[k], real: dF[k].map((v, i) => (fechado[i] ? v : null)) };
+  const faltando: Record<number, string[]> = {};
+  return { ent: "grupo", nome, tipo: "grupo", dono: "", caixa_ini, caixa_min: ents.reduce((s, e) => s + e.caixa_min, 0), fechado, cats, subs, der, notas: {}, faltando };
+}
+
+/** Valor de uma linha (lançável ou calculada) num cenário. */
+export function serie(e: Empresa, k: string, cen: Cen): Serie {
+  if (e.der[k]) return e.der[k][cen];
+  const l = e.cats[k] ?? e.subs.find((s) => s.k === k);
+  return l ? l[cen] : Array(12).fill(null);
+}
+export const total = (s: Serie, k?: string) => (k === "caixa" ? (s[11] ?? null) : s.every((v) => v === null) ? null : sum(s));
+
+/** Último mês com realizado (1–12), ou 0. */
+export function ultimoFechado(e: Empresa): number {
+  for (let m = 12; m >= 1; m--) if (e.fechado[m - 1]) return m;
+  return 0;
+}
+
+export type Desvio = { ent: string; nome: string; cat: string; mes: number; real: number; orc: number; desvio: number; dono: string; nota: string };
+
+/** Desvios do realizado contra o orçado, por empresa e linha. Positivo é bom para o lucro. */
+export function desviosFn(ents: Empresa[], prem: R[]): Desvio[] {
+  const P: R = Object.fromEntries((prem || []).map((p) => [p.id, p]));
+  const out: Desvio[] = [];
+  for (const e of ents) {
+    if (e.tipo === "holding") continue;
+    for (let m = 1; m <= 12; m++) {
+      if (!e.fechado[m - 1]) continue;
+      for (const c of CATS) {
+        if (["transf", "emprest", "inic"].includes(c.k)) continue;
+        const r = e.cats[c.k].real[m - 1];
+        if (r === null) continue;
+        const o = e.cats[c.k].orc[m - 1];
+        const dk = CATS.find((x) => x.k === c.k)?.dono;
+        out.push({ ent: e.ent, nome: e.nome, cat: c.k, mes: m, real: r, orc: o, desvio: r - o, dono: (dk && P[e.ent]?.[dk]) || P[e.ent]?.dono || "", nota: e.notas[`${c.k}_${m}`] ?? "" });
+      }
+    }
+  }
+  return out;
+}
+/** Desvio que pede comentário do dono: perde mais de R$ 20 mil ou mais de 1% da receita no mês. */
+export function pedeComentario(d: Desvio, receitaMes: number): boolean {
+  return d.desvio < 0 && Math.abs(d.desvio) >= Math.max(20000, Math.abs(receitaMes) * 0.01);
+}
+
+/** Semáforo de uma empresa: lucro acumulado no ano contra orçado e meta; sem realizado, olha o caixa. */
+export function statusFn(e: Empresa): ["ok" | "warn" | "bad", string] {
+  const u = ultimoFechado(e);
+  if (u > 0) {
+    const ac = (cen: Cen) => e.der.ll[cen].slice(0, u).reduce((s: number, v) => s + (v ?? 0), 0);
+    const r = ac("fc"), o = ac("orc"), mt = ac("meta");
+    if (r < o) return ["bad", "Lucro abaixo do orçado"];
+    if (r < mt) return ["warn", "Lucro entre orçado e meta"];
+    return ["ok", "Lucro na meta"];
+  }
+  const cx = e.der.caixa.fc as number[];
+  const min = Math.min(...cx);
+  const mes = MESES[cx.indexOf(min)];
+  if (min < 0) return ["bad", `Caixa negativo em ${mes}`];
+  if (min < e.caixa_min) return ["warn", `Caixa abaixo do mínimo em ${mes}`];
+  return ["ok", "Caixa sem aperto"];
+}
+
+export const bonusFn = (e: Empresa, cen: Cen) => BONUS_PCT * Math.max(0, (total(e.der.ll[cen]) ?? 0) - (total(e.der.ll.orc) ?? 0));
+
+/* ---------- semanas ---------- */
+export function mondayOf(d: Date): Date {
+  const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7));
+  return x;
+}
+export const iso = (d: Date) => d.toISOString().slice(0, 10);
+
+export function semanasFn(ents: Empresa[], sem: R[]): R[] {
+  const S: R = {};
+  for (const s of sem || []) S[`${s.ent}_${s.semana}`] = s;
+  const out: R[] = [];
+  const start = mondayOf(new Date(Date.UTC(2027, 0, 1)));
+  for (const e of ents) {
+    if (e.tipo !== "rest" && e.tipo !== "evento") continue;
+    for (let w = 0; w < 53; w++) {
+      const d0 = new Date(start.getTime() + w * 7 * 864e5);
+      if (d0.getUTCFullYear() > 2027) break;
+      let o = 0, mt = 0, mes = 0;
+      for (let i = 0; i < 7; i++) {
+        const d = new Date(d0.getTime() + i * 864e5);
+        if (d.getUTCFullYear() !== 2027) continue;
+        const m = d.getUTCMonth(), dim = new Date(Date.UTC(2027, m + 1, 0)).getUTCDate();
+        o += e.cats.receita.orc[m] / dim;
+        mt += e.cats.receita.meta[m] / dim;
+        if (!mes || i === 3) mes = m + 1;
+      }
+      const k = iso(d0), x = S[`${e.ent}_${k}`], dd = new Date(d0.getTime() + 6 * 864e5);
+      const dm = (d: Date) => `${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+      out.push({ ent: e.ent, semana: k, rotulo: `${dm(d0)}–${dm(dd)}`, mes, orc_rec: o, meta_rec: mt, real_rec: x && num(x.receita) !== null ? num(x.receita) : null });
+    }
+  }
+  return out;
+}
+
+/* ---------- importação do realizado (colar do Excel) ---------- */
+export function normNome(s: string): string {
+  return String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+export function parseNumBR(s: string): number | null {
+  let t = String(s ?? "").trim().replace(/\s|R\$/g, "");
+  if (!t || t === "-") return null;
+  let neg = false;
+  if (/^\(.*\)$/.test(t)) { neg = true; t = t.slice(1, -1); }
+  if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+  else if (/^-?\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
+  const n = Number(t);
+  return Number.isFinite(n) ? (neg ? -n : n) : null;
+}
+const APELIDOS: Record<string, string> = {
+  "receita bruta": "receita", receita: "receita", faturamento: "receita", vendas: "receita", cmv: "cmv", cmo: "cmo", "mao de obra": "cmo", impostos: "impostos",
+  "despesas com marketing": "mkt", marketing: "mkt", "despesas com estrutura": "estrutura", estrutura: "estrutura", "despesas fixas outras": "fixas", "despesas fixas": "fixas",
+  "despesas financeiras": "fin", depreciacao: "deprec", "ir e csll": "ir", ir: "ir", capex: "capex", emprestimos: "emprest", amortizacao: "amort", amortizacoes: "amort",
+  "mutuos e distribuicoes": "transf", "caixa no fim do mes": "caixa_final", "saldo final": "caixa_final",
+};
+
+/**
+ * Lê o que foi colado do Excel. Aceita uma linha por conta com 12 colunas de meses (com cabeçalho jan…dez)
+ * ou "conta; valor" para um mês só. Custos são gravados negativos.
+ */
+export function importarFn(texto: string, e: Empresa, mesUnico: number): { meses: Record<number, Record<string, number>>; ok: string[]; ignorados: string[] } {
+  const linhas = String(texto ?? "").split(/\r?\n/).map((l) => l.split(/\t|;/).map((c) => c.trim())).filter((l) => l.some((c) => c));
+  const idx: Record<string, string> = { ...APELIDOS };
+  for (const c of CATS) idx[normNome(c.nome)] = c.k;
+  for (const s of e.subs) idx[normNome(s.nome)] = s.k;
+  const catDe = (k: string) => (CATS.some((c) => c.k === k) ? k : k.split("_")[0]);
+  let cols: number[] | null = null; // posição -> mês
+  const meses: Record<number, Record<string, number>> = {};
+  const ok: string[] = [], ignorados: string[] = [];
+  for (const l of linhas) {
+    const mesesCab = l.map((c) => MESES.indexOf(normNome(c).slice(0, 3)));
+    if (mesesCab.filter((m) => m >= 0).length >= 2) { cols = mesesCab; continue; }
+    const k = idx[normNome(l[0])];
+    if (!k) { if (l.slice(1).some((c) => parseNumBR(c) !== null)) ignorados.push(l[0]); continue; }
+    const guarda = (m: number, v: number) => {
+      const cat = catDe(k);
+      const val = k === "caixa_final" ? v : CUSTO.has(cat) ? -Math.abs(v) : v;
+      (meses[m] ??= {})[k] = val;
+    };
+    let achou = false;
+    if (cols) l.forEach((c, i) => { const m = cols![i]; const v = parseNumBR(c); if (i > 0 && m >= 0 && v !== null) { guarda(m + 1, v); achou = true; } });
+    else { const v = l.slice(1).map(parseNumBR).find((x) => x !== null); if (v != null) { guarda(mesUnico, v); achou = true; } }
+    if (achou) ok.push(l[0]);
+  }
+  return { meses, ok, ignorados };
 }
