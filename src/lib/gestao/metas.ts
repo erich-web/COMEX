@@ -1,0 +1,203 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+// Gestão 2027: mapa de metas por líder, notas e bônus.
+// Metas financeiras vêm do painel (piso = orçado, alvo = meta). As outras vêm do mapa do BI.
+
+import type { Empresa } from "./calc";
+
+type R = Record<string, any>;
+
+export type KpiDef = { k: string; nome: string; unid: "rs" | "pct" | "pts" | "n"; melhor: "maior" | "menor"; fonte: "auto" | "manual"; escopo?: "casa" | "grupo" | "ch"; ajuda?: string };
+export const KPIS: KpiDef[] = [
+  { k: "fat", nome: "Faturamento", unid: "rs", melhor: "maior", fonte: "auto" },
+  { k: "lucro", nome: "Lucro líquido", unid: "rs", melhor: "maior", fonte: "auto" },
+  { k: "cmv", nome: "CMV", unid: "pct", melhor: "menor", fonte: "auto" },
+  { k: "cmo", nome: "CMO", unid: "pct", melhor: "menor", fonte: "auto" },
+  { k: "prime", nome: "Prime cost (CMV + CMO)", unid: "pct", melhor: "menor", fonte: "auto" },
+  { k: "desp", nome: "Estrutura e fixas", unid: "pct", melhor: "menor", fonte: "auto" },
+  { k: "imp", nome: "Alíquota efetiva de imposto", unid: "pct", melhor: "menor", fonte: "auto" },
+  { k: "r_comida", nome: "Risposta: comida", unid: "pts", melhor: "maior", fonte: "manual" },
+  { k: "r_servico", nome: "Risposta: serviço", unid: "pts", melhor: "maior", fonte: "manual" },
+  { k: "r_ambiente", nome: "Risposta: ambiente", unid: "pts", melhor: "maior", fonte: "manual" },
+  { k: "nps", nome: "NPS", unid: "pts", melhor: "maior", fonte: "manual" },
+  { k: "nutri", nome: "Nota da nutricionista", unid: "pts", melhor: "maior", fonte: "manual" },
+  { k: "acur", nome: "Acuracidade de estoque", unid: "pct", melhor: "maior", fonte: "manual" },
+  { k: "ficha", nome: "Itens com ficha técnica", unid: "pct", melhor: "maior", fonte: "manual" },
+  { k: "quadro", nome: "Quadro real × aprovado", unid: "pct", melhor: "maior", fonte: "manual" },
+  { k: "extras", nome: "Extras", unid: "pct", melhor: "menor", fonte: "manual", ajuda: "% do faturamento" },
+  { k: "dobras", nome: "Dobras", unid: "pct", melhor: "menor", fonte: "manual", ajuda: "% do faturamento" },
+  { k: "rescisoes", nome: "Rescisões", unid: "pct", melhor: "menor", fonte: "manual", ajuda: "% do faturamento" },
+  { k: "ch_receita", nome: "Receita do Campos Hall", unid: "rs", melhor: "maior", fonte: "manual", escopo: "ch" },
+  { k: "painel_d5", nome: "Realizado no painel até o dia 5", unid: "pct", melhor: "maior", fonte: "manual", escopo: "grupo", ajuda: "100% se fechou no prazo" },
+  { k: "obrig", nome: "Obrigações fiscais em dia", unid: "pct", melhor: "maior", fonte: "manual", escopo: "grupo", ajuda: "% das guias e entregas no prazo" },
+];
+export const KPI: Record<string, KpiDef> = Object.fromEntries(KPIS.map((k) => [k.k, k]));
+
+export type Lider = { id: string; nome: string; papel: string; time: "casa" | "corp" | "socio"; casas: string[]; cota: number; kpis: [string, number][]; diferido?: number };
+
+const CAMPOS_REGIAO = ["campos", "mamma", "bambam", "catering"];
+const METRIA: [string, number][] = [["fat", 30], ["lucro", 20], ["r_servico", 15], ["nps", 10], ["cmo", 10], ["extras", 10], ["r_ambiente", 5]];
+const CHEF: [string, number][] = [["cmv", 30], ["r_comida", 20], ["ficha", 15], ["nutri", 15], ["lucro", 10], ["extras", 10]];
+const SOCIO: [string, number][] = [["lucro", 50], ["fat", 25], ["prime", 15], ["nps", 10]];
+
+export const LIDERES: Lider[] = [
+  // Mercearia Campos
+  { id: "michel", nome: "Michel", papel: "Metria", time: "casa", casas: ["campos"], cota: 0.225, kpis: METRIA },
+  { id: "daniel", nome: "Daniel", papel: "Metria", time: "casa", casas: ["campos"], cota: 0.225, kpis: METRIA },
+  { id: "edinho", nome: "Edinho", papel: "Chef", time: "casa", casas: ["campos"], cota: 0.225, kpis: CHEF },
+  { id: "mikael", nome: "Mikael", papel: "Chef", time: "casa", casas: ["campos"], cota: 0.225, kpis: CHEF },
+  { id: "rosilene", nome: "Rosilene", papel: "Estoque e compras de Campos", time: "casa", casas: ["campos", "mamma", "bambam"], cota: 0.1, kpis: [["cmv", 35], ["acur", 30], ["ficha", 15], ["lucro", 20]] },
+  // Mamma Gorda
+  { id: "vinicius", nome: "Vinicius", papel: "Metria", time: "casa", casas: ["mamma"], cota: 0.45, kpis: METRIA },
+  { id: "chico", nome: "Chico", papel: "Chef", time: "casa", casas: ["mamma"], cota: 0.45, kpis: CHEF },
+  // Bam Bam
+  { id: "igor", nome: "Igor", papel: "Metria (e cozinha)", time: "casa", casas: ["bambam"], cota: 0.9, kpis: [["fat", 25], ["lucro", 20], ["cmv", 15], ["r_servico", 10], ["r_comida", 10], ["nps", 10], ["extras", 10]] },
+  // Mercearia Amauri
+  { id: "marcio", nome: "Marcio", papel: "Metria", time: "casa", casas: ["amauri"], cota: 0.25, kpis: METRIA },
+  { id: "claudio", nome: "Claudio", papel: "Metria", time: "casa", casas: ["amauri"], cota: 0.25, kpis: METRIA },
+  { id: "ju", nome: "Ju", papel: "Chef", time: "casa", casas: ["amauri"], cota: 0.125, kpis: CHEF },
+  { id: "ernani", nome: "Ernani", papel: "Chef", time: "casa", casas: ["amauri"], cota: 0.125, kpis: CHEF },
+  { id: "claudi", nome: "Claudi", papel: "Chef", time: "casa", casas: ["amauri"], cota: 0.125, kpis: CHEF },
+  { id: "dani", nome: "Dani", papel: "Chef", time: "casa", casas: ["amauri"], cota: 0.125, kpis: CHEF },
+  // NAMI
+  { id: "luciano", nome: "Luciano", papel: "Metria", time: "casa", casas: ["nami"], cota: 0.5, kpis: METRIA },
+  { id: "mauro", nome: "Mauro", papel: "Chef", time: "casa", casas: ["nami"], cota: 0.5, kpis: CHEF },
+  // Corporativo (pool do grupo)
+  { id: "deise", nome: "Deise", papel: "Financeiro", time: "corp", casas: [], cota: 0.25, kpis: [["lucro", 35], ["painel_d5", 30], ["desp", 20], ["fat", 15]] },
+  { id: "rosiane", nome: "Rosiane", papel: "Fiscal", time: "corp", casas: [], cota: 0.25, kpis: [["imp", 70], ["obrig", 30]] },
+  { id: "marilia", nome: "Marilia", papel: "RH", time: "corp", casas: [], cota: 0.2, kpis: [["quadro", 25], ["cmo", 25], ["extras", 20], ["dobras", 15], ["rescisoes", 15]] },
+  { id: "wesley", nome: "Wesley", papel: "BI e tecnologia", time: "corp", casas: [], cota: 0.15, kpis: [["painel_d5", 30], ["ficha", 25], ["acur", 25], ["fat", 20]] },
+  { id: "isabela", nome: "Isabela", papel: "Marketing", time: "corp", casas: [], cota: 0.15, kpis: [["fat", 40], ["nps", 25], ["ch_receita", 20], ["r_ambiente", 15]] },
+  // Sócios (pool extra da região, metade diferida)
+  { id: "luiz", nome: "Luiz", papel: "Sócio, São Paulo", time: "socio", casas: ["amauri", "casa_amauri"], cota: 1, kpis: SOCIO, diferido: 0.5 },
+  { id: "joao", nome: "João", papel: "Sócio, Búzios", time: "socio", casas: ["nami"], cota: 1, kpis: SOCIO, diferido: 0.5 },
+  { id: "felipe", nome: "Felipe", papel: "Sócio, Campos", time: "socio", casas: CAMPOS_REGIAO, cota: 0.5, kpis: [["lucro", 50], ["fat", 30], ["ch_receita", 10], ["prime", 10]], diferido: 0.5 },
+  { id: "bruno", nome: "Bruno", papel: "Sócio, Campos", time: "socio", casas: CAMPOS_REGIAO, cota: 0.5, kpis: [["lucro", 50], ["prime", 25], ["desp", 15], ["fat", 10]], diferido: 0.5 },
+];
+
+/** As três formas de dividir Campos entre Felipe e Bruno. */
+export const OPCOES_CAMPOS: { k: "A" | "B" | "C"; nome: string; resumo: string; felipe: Partial<Lider>; bruno: Partial<Lider> }[] = [
+  {
+    k: "C", nome: "Donos juntos, com pesos", resumo: "Metade da nota é o lucro de Campos, igual para os dois. A outra metade puxa Felipe para vendas e Bruno para custos. O pool é dividido meio a meio.",
+    felipe: { casas: CAMPOS_REGIAO, cota: 0.5, kpis: [["lucro", 50], ["fat", 30], ["ch_receita", 10], ["prime", 10]] },
+    bruno: { casas: CAMPOS_REGIAO, cota: 0.5, kpis: [["lucro", 50], ["prime", 25], ["desp", 15], ["fat", 10]] },
+  },
+  {
+    k: "A", nome: "Cada um dono de casas", resumo: "Felipe fica com a Mercearia Campos e os eventos; Bruno com Mamma Gorda e Bam Bam. Cada um recebe pelo excedente das próprias casas.",
+    felipe: { casas: ["campos", "catering"], cota: 1, kpis: [["lucro", 50], ["fat", 30], ["ch_receita", 20]] },
+    bruno: { casas: ["mamma", "bambam"], cota: 1, kpis: [["lucro", 60], ["fat", 20], ["prime", 20]] },
+  },
+  {
+    k: "B", nome: "Divididos por metas", resumo: "Os dois respondem por todas as casas de Campos. Felipe só por receitas e experiência; Bruno só por custos e margem.",
+    felipe: { casas: CAMPOS_REGIAO, cota: 0.5, kpis: [["fat", 50], ["ch_receita", 20], ["nps", 15], ["r_servico", 15]] },
+    bruno: { casas: CAMPOS_REGIAO, cota: 0.5, kpis: [["prime", 40], ["desp", 25], ["acur", 15], ["lucro", 20]] },
+  },
+];
+
+export const POOL_CASA = 0.15; // Erich: 15% do lucro acima do orçado
+export const POOL_CORP = 0.1; // corporativo: 10% do excedente dos restaurantes
+export const POOL_SOCIO = 0.1; // sócios: 10% extra do excedente da região, metade diferida
+export const TETO_SALARIOS = 3;
+const RESTAURANTES = ["campos", "amauri", "mamma", "nami", "bambam", "casa_amauri", "catering"];
+
+/** Aplica ajustes salvos (pesos, cota, salário) e a opção escolhida para Felipe e Bruno. */
+export function lideresFn(prem: R[]): (Lider & { salario: number })[] {
+  const P: R = Object.fromEntries((prem || []).map((p) => [p.id, p]));
+  const opc = OPCOES_CAMPOS.find((o) => o.k === P.socios_campos?.opcao) ?? OPCOES_CAMPOS[0];
+  return LIDERES.map((l) => {
+    let x: Lider = { ...l };
+    if (l.id === "felipe") x = { ...x, ...opc.felipe } as Lider;
+    if (l.id === "bruno") x = { ...x, ...opc.bruno } as Lider;
+    const o = P[`lider_${l.id}`];
+    if (o) {
+      x = { ...x, cota: typeof o.cota === "number" ? o.cota : x.cota, kpis: x.kpis.map(([k, p]) => [k, typeof o[`peso_${k}`] === "number" ? o[`peso_${k}`] : p] as [string, number]) };
+    }
+    return { ...x, salario: Number(o?.salario ?? 0) || 0 };
+  });
+}
+
+type Cen = "fc" | "meta";
+const tot = (s: (number | null)[]) => s.reduce((a: number, v) => a + (v ?? 0), 0);
+
+/** Meta, piso e realizado (ano projetado) de um KPI para um conjunto de casas. */
+export function kpiValor(k: string, casas: string[], views: Record<string, Empresa>, bi: R, kpiReal: R[]): { meta: number | null; piso: number | null; real: number | null; meses: number } {
+  const d = KPI[k];
+  if (!d) return { meta: null, piso: null, real: null, meses: 0 };
+  const es = (casas.length ? casas : RESTAURANTES).map((c) => views[c]).filter(Boolean);
+  if (d.fonte === "auto") {
+    const s = (cat: string, cen: "orc" | "meta" | "fc") => es.reduce((a, e) => a + tot(cat === "ll" ? e.der.ll[cen] : e.cats[cat][cen]), 0);
+    const rec = (cen: "orc" | "meta" | "fc") => s("receita", cen);
+    if (k === "fat") return { meta: rec("meta"), piso: rec("orc"), real: rec("fc"), meses: 12 };
+    if (k === "lucro") return { meta: s("ll", "meta"), piso: s("ll", "orc"), real: s("ll", "fc"), meses: 12 };
+    const cats = k === "prime" ? ["cmv", "cmo"] : k === "desp" ? ["estrutura", "fixas"] : k === "imp" ? ["impostos"] : [k];
+    const p = (cen: "orc" | "meta" | "fc") => (rec(cen) ? -cats.reduce((a, c) => a + s(c, cen), 0) / rec(cen) : null);
+    const meta = p("meta"), orc = p("orc");
+    const piso = meta != null && orc != null ? (orc - meta < 0.002 ? meta + 0.01 : orc) : null;
+    return { meta, piso, real: p("fc"), meses: 12 };
+  }
+  // manual: metas do BI e realizado lançado no painel
+  const escopo = d.escopo === "ch" ? ["campos_hall"] : d.escopo === "grupo" ? ["grupo"] : casas.length ? casas.filter((c) => bi.casas[c]) : ["grupo"];
+  const regs = (kpiReal || []).filter((r) => escopo.includes(r.casa) && r[k] != null && r[k] !== "");
+  if (k === "ch_receita") {
+    const b = bi.casas.campos_hall?.ch_receita;
+    if (!b) return { meta: null, piso: null, real: null, meses: 0 };
+    const ms = Array.from(new Set(regs.map((r) => Number(r.mes))));
+    const pisoM = ms.reduce((a, m) => a + b.m[m - 1], 0), f = b.meta_ano / b.ano;
+    return ms.length ? { meta: pisoM * f, piso: pisoM, real: regs.reduce((a, r) => a + Number(r[k]), 0), meses: ms.length } : { meta: b.meta_ano, piso: b.ano, real: null, meses: 0 };
+  }
+  let meta: number | null = null;
+  if (d.escopo === "grupo") meta = 1;
+  else {
+    const ms = escopo.map((c) => bi.casas[c]?.[k]?.ano).filter((v: any) => typeof v === "number");
+    meta = ms.length ? ms.reduce((a: number, v: number) => a + v, 0) / ms.length : null;
+  }
+  if (meta == null) return { meta: null, piso: null, real: null, meses: 0 };
+  const piso = d.k === "painel_d5" ? 0.5 : d.k === "obrig" ? 0.9 : d.unid === "pts" ? meta - 5 : d.melhor === "maior" ? meta - 0.05 : meta === 0 ? 0.005 : meta * 1.5;
+  const real = regs.length ? regs.reduce((a, r) => a + Number(r[k]), 0) / regs.length : null;
+  return { meta, piso, real, meses: new Set(regs.map((r) => Number(r.mes))).size };
+}
+
+/** Pontos de 0 a 100 (até 120 em faturamento, lucro e Campos Hall acima da meta). */
+export function pontos(k: string, v: { meta: number | null; piso: number | null; real: number | null }): number | null {
+  const d = KPI[k];
+  const { meta, piso, real } = v;
+  if (meta == null || piso == null || real == null) return null;
+  const sobe = d.melhor === "maior";
+  const faixa = Math.abs(meta - piso) || 1e-9;
+  const ganho = sobe ? real - meta : meta - real;
+  if (ganho >= 0) return d.unid === "rs" ? Math.min(120, 100 + (20 * ganho) / faixa) : 100;
+  const falta = sobe ? real - piso : piso - real;
+  if (falta <= 0) return 0;
+  return Math.max(0, Math.min(100, (100 * falta) / faixa));
+}
+
+export type Nota = { lider: Lider & { salario: number }; linhas: { k: string; peso: number; meta: number | null; piso: number | null; real: number | null; pts: number | null; meses: number }[]; nota: number | null; medido: number; pool: Record<Cen, number>; bonus: Record<Cen, number>; teto: number | null };
+
+/** Pool de cada líder (antes da nota): excedente de lucro das casas dele vezes a cota. */
+function poolDe(l: Lider, views: Record<string, Empresa>, cen: Cen): number {
+  const exc = (cs: string[]) => cs.reduce((a, c) => { const e = views[c]; return e ? a + Math.max(0, tot(e.der.ll[cen]) - tot(e.der.ll.orc)) : a; }, 0);
+  if (l.time === "casa") return POOL_CASA * l.cota * exc(l.casas);
+  if (l.time === "corp") {
+    const es = RESTAURANTES.map((c) => views[c]).filter(Boolean);
+    return POOL_CORP * l.cota * Math.max(0, es.reduce((a, e) => a + tot(e.der.ll[cen]) - tot(e.der.ll.orc), 0));
+  }
+  const es = l.casas.map((c) => views[c]).filter(Boolean);
+  return POOL_SOCIO * l.cota * Math.max(0, es.reduce((a, e) => a + tot(e.der.ll[cen]) - tot(e.der.ll.orc), 0));
+}
+
+export function notasFn(lideres: (Lider & { salario: number })[], views: Record<string, Empresa>, bi: R, kpiReal: R[]): Nota[] {
+  return lideres.map((l) => {
+    const linhas = l.kpis.map(([k, peso]) => {
+      const v = kpiValor(k, l.casas, views, bi, kpiReal);
+      return { k, peso, ...v, pts: pontos(k, v) };
+    });
+    const med = linhas.filter((x) => x.pts != null && x.peso > 0);
+    const pesoT = linhas.reduce((a, x) => a + x.peso, 0);
+    const pesoM = med.reduce((a, x) => a + x.peso, 0);
+    const nota = pesoM ? med.reduce((a, x) => a + x.peso * (x.pts as number), 0) / pesoM : null;
+    const pool = { fc: poolDe(l, views, "fc"), meta: poolDe(l, views, "meta") };
+    const teto = l.salario > 0 ? TETO_SALARIOS * l.salario : null;
+    const lim = (v: number) => (teto != null ? Math.min(teto, v) : v);
+    const bonus = { fc: lim(pool.fc * Math.min(1.2, (nota ?? 0) / 100)), meta: lim(pool.meta) };
+    return { lider: l, linhas, nota, medido: pesoT ? pesoM / pesoT : 0, pool, bonus, teto };
+  });
+}

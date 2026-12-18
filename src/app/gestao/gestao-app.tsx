@@ -8,6 +8,8 @@ import { ChevronDown, ChevronLeft, ChevronRight, Plus, Trash2 } from "lucide-rea
 import { deleteGestaoDoc, saveGestaoBatch, saveGestaoDoc } from "@/actions/gestao";
 import { toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
+import metasBi from "@/lib/gestao/metas_bi.json";
+import { KPI, OPCOES_CAMPOS, POOL_CASA, POOL_CORP, POOL_SOCIO, TETO_SALARIOS, lideresFn, notasFn, type Nota } from "@/lib/gestao/metas";
 import {
   BONUS_PCT, CAT_NOME, CATS, CUSTO, DRE, MESES, UNIDADES, bonusFn, desviosFn, importarFn, inicParaMovs, iso, modeloFn, mondayOf, movsParaInic, pedeComentario,
   planoSemDividaFn, ponteSaldo, semanasFn, serie, somarFn, statusFn, total, ultimoFechado, type Cen, type Empresa, type Lacuna, type Movs,
@@ -15,11 +17,11 @@ import {
 
 type Row = Record<string, any>;
 export type Docs = { premissas: Row[]; iniciativas: Row[]; real_mes: Row[]; real_sem: Row[] };
-type Tab = "geral" | "dre" | "caixa" | "semanas" | "lancar" | "ajustes";
+type Tab = "geral" | "dre" | "caixa" | "metas" | "semanas" | "lancar" | "ajustes";
 
 const NOMES: Record<string, string> = {
   grupo: "Grupo consolidado", restaurantes: "Restaurantes e eventos", campos: "Mercearia Campos", amauri: "Mercearia Amauri", mamma: "Mamma Gorda", nami: "NAMI",
-  bambam: "Bam Bam Café", casa_amauri: "Casa Amauri e Quintal", catering: "RPE Catering", properties: "RPE Properties", empreendimentos: "RPE Empreendimentos", holding: "RPE Holding",
+  campos_hall: "Campos Hall", bambam: "Bam Bam Café", casa_amauri: "Casa Amauri e Quintal", catering: "RPE Catering", properties: "RPE Properties", empreendimentos: "RPE Empreendimentos", holding: "RPE Holding",
 };
 const EMPRESAS = ["campos", "amauri", "mamma", "nami", "bambam", "casa_amauri", "catering", "properties", "empreendimentos", "holding"];
 const VISOES = ["grupo", "restaurantes", ...EMPRESAS];
@@ -252,7 +254,7 @@ export function GestaoApp({ base, docs, loadError }: { base: any; docs: Docs; lo
               <button className="text-[#0071e3] hover:underline" onClick={() => setResto(resto === "orc" ? "meta" : "orc")}>{resto === "orc" ? "orçado" : "meta"}</button>.
             </p>
           </div>
-          <Segmented value={tab} onChange={setTab} options={[["caixa", "Caixa"], ["geral", "Resultado"], ["dre", "DRE"], ["semanas", "Semanas"], ["lancar", "Lançar"], ["ajustes", "Ajustes"]]} />
+          <Segmented value={tab} onChange={setTab} options={[["caixa", "Caixa"], ["geral", "Resultado"], ["dre", "DRE"], ["metas", "Metas e bônus"], ["semanas", "Semanas"], ["lancar", "Lançar"], ["ajustes", "Ajustes"]]} />
         </div>
         {loadError ? <p className="mt-4 rounded-[14px] bg-[#fff2f2] px-4 py-3 text-[15px] text-[#d70015]">{loadError}</p> : null}
         <div className="mt-6 space-y-4 sm:mt-8">
@@ -267,6 +269,7 @@ export function GestaoApp({ base, docs, loadError }: { base: any; docs: Docs; lo
               </div>
             </>
           )}
+          {tab === "metas" && <Metas c={calc} docs={docs} />}
           {tab === "semanas" && <Semanas c={calc} docs={docs} />}
           {tab === "lancar" && <Lancar c={calc} docs={docs} lanc={lanc} setLanc={setLanc} />}
           {tab === "ajustes" && <Ajustes c={calc} docs={docs} />}
@@ -787,6 +790,253 @@ function Caixa({ c, sel, setSel }: { c: Calc; sel: string; setSel: (s: string) =
         </div>
       </Card>
     </>
+  );
+}
+
+/* ---------- Metas e bônus ---------- */
+const fmtKpi = (k: string, v: number | null) => {
+  const d = KPI[k];
+  if (v == null || !d) return "—";
+  return d.unid === "rs" ? brl(v) : d.unid === "pct" ? pct(v, 1) : nf(0).format(v);
+};
+const CURTO: Record<string, string> = { ch_receita: "Campos Hall", r_servico: "Serviço", r_comida: "Comida", r_ambiente: "Ambiente", prime: "Prime cost", desp: "Estrutura e fixas", fat: "Faturamento", lucro: "Lucro", acur: "Estoque", nps: "NPS" };
+const CASAS_KPI: [string, string][] = [["campos", "Mercearia Campos"], ["amauri", "Mercearia Amauri"], ["mamma", "Mamma Gorda"], ["nami", "NAMI"], ["bambam", "Bam Bam Café"], ["campos_hall", "Campos Hall"], ["grupo", "Grupo (corporativo)"]];
+const KPIS_DA: Record<string, string[]> = { campos_hall: ["ch_receita"], grupo: ["painel_d5", "obrig"] };
+const KPIS_CASA = ["r_comida", "r_servico", "r_ambiente", "nps", "nutri", "acur", "ficha", "quadro", "extras", "dobras", "rescisoes"];
+const TIME_NOME = { casa: "Casas", corp: "Corporativo", socio: "Sócios" } as const;
+
+function Barra({ v }: { v: number | null }) {
+  const x = v == null ? 0 : Math.min(120, Math.max(0, v));
+  return (
+    <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-[#e8e8ed]">
+      <div className={cn("absolute inset-y-0 left-0 rounded-full", v == null ? "" : x >= 100 ? "bg-[#34c759]" : x >= 50 ? "bg-[#ff9f0a]" : "bg-[#ff3b30]")} style={{ width: `${(x / 120) * 100}%` }} />
+      <div className="absolute inset-y-0 w-px bg-white" style={{ left: `${(100 / 120) * 100}%` }} />
+    </div>
+  );
+}
+
+function Metas({ c, docs }: { c: Calc; docs: Docs }) {
+  const { pending, save } = useSave();
+  const [time, setTime] = useState<"casa" | "corp" | "socio">("casa");
+  const [aberto, setAberto] = useState<string | null>(null);
+  const kpiReal = useMemo(() => docs.real_mes.filter((r) => r.tipo === "kpi"), [docs.real_mes]);
+  const notas = useMemo(() => notasFn(lideresFn(docs.premissas), c.views, metasBi, kpiReal), [docs.premissas, c.views, kpiReal]);
+  const opcAtual = docs.premissas.find((p) => p.id === "socios_campos")?.opcao ?? "C";
+  const simOpc = useMemo(
+    () =>
+      OPCOES_CAMPOS.map((o) => {
+        const pr = [...docs.premissas.filter((p) => p.id !== "socios_campos"), { id: "socios_campos", opcao: o.k }];
+        const n = notasFn(lideresFn(pr).filter((l) => l.id === "felipe" || l.id === "bruno"), c.views, metasBi, kpiReal);
+        return { o, felipe: n.find((x) => x.lider.id === "felipe")!, bruno: n.find((x) => x.lider.id === "bruno")! };
+      }),
+    [docs.premissas, c.views, kpiReal],
+  );
+  const totFc = notas.reduce((a, n) => a + n.bonus.fc, 0), totMeta = notas.reduce((a, n) => a + n.bonus.meta, 0);
+  const lista = notas.filter((n) => n.lider.time === time);
+  const grupos = time === "casa" ? ["campos", "mamma", "bambam", "amauri", "nami"].map((cs) => [NOMES[cs], lista.filter((n) => n.lider.casas[0] === cs)] as const) : [[TIME_NOME[time], lista] as const];
+
+  // lançamento de indicadores
+  const [casa, setCasa] = useState("campos");
+  const [mes, setMes] = useState(Math.max(1, Math.min(12, c.ultimo || 1)));
+  const campos = KPIS_DA[casa] ?? KPIS_CASA;
+  const atual = kpiReal.find((r) => r.casa === casa && Number(r.mes) === mes) ?? {};
+  const [vals, setVals] = useState<Record<string, string>>({});
+  const [key, setKey] = useState("");
+  const kk = `${casa}_${mes}_${JSON.stringify(atual)}`;
+  if (key !== kk) { setKey(kk); setVals(Object.fromEntries(campos.map((f) => [f, atual[f] == null ? "" : show(KPI[f].unid === "pct" ? Number(atual[f]) * 100 : Number(atual[f]))]))); }
+
+  return (
+    <>
+      <section className="rounded-[24px] bg-white p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04)] sm:p-8">
+        <div className="grid gap-6 lg:grid-cols-[1.2fr_1fr]">
+          <div>
+            <h2 className="text-[26px] font-semibold leading-tight tracking-[-0.02em] sm:text-[32px]">
+              {totFc > 0 ? `${brl(totFc)} de bônus no ano projetado.` : "Com o ano no orçado, ninguém recebe bônus."}
+            </h2>
+            <p className="mt-2 text-[16px] text-[#6e6e73]">Se todas as casas baterem a meta, o bônus do ano é {brl(totMeta)}, para {notas.length} líderes e sócios. Bônus só sai do lucro que passa do orçado.</p>
+          </div>
+          <ol className="space-y-3 text-[15px]">
+            {[
+              ["O lucro paga o bônus", `Cada casa separa ${pct(POOL_CASA, 0)} do lucro acima do orçado. O corporativo divide ${pct(POOL_CORP, 0)} do excedente dos restaurantes, e os sócios mais ${pct(POOL_SOCIO, 0)} da região deles.`],
+              ["A nota decide quanto cada um leva", "Cada líder tem de 4 a 7 metas com pesos. No orçado a meta vale 0, na meta vale 100, e acima dela, até 120 em vendas e lucro."],
+              ["Tem teto e tem prazo", `Até ${TETO_SALARIOS} salários por pessoa. Adiantamento em agosto e acerto em dezembro. Sócios recebem metade em dezembro e metade depois do balanço.`],
+            ].map(([t, d], i) => (
+              <li key={t} className="flex gap-3">
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[#0071e3] text-[13px] font-semibold text-white">{i + 1}</span>
+                <span><span className="font-semibold">{t}.</span> <span className="text-[#6e6e73]">{d}</span></span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Segmented value={time} onChange={(v) => { setTime(v); setAberto(null); }} options={[["casa", "Casas"], ["corp", "Corporativo"], ["socio", "Sócios"]]} />
+        <span className="text-[13px] text-[#86868b]">Nota e bônus pelo ano projetado. Toque num nome para ver as metas.</span>
+      </div>
+
+      {grupos.map(([titulo, ns]) => (
+        <Card key={titulo} title={titulo}>
+          <ul className="-mx-2 divide-y divide-[#f0f0f2]">
+            {ns.map((n) => (
+              <li key={n.lider.id}>
+                <button className="grid w-full grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1.5 rounded-[12px] px-2 py-3 text-left hover:bg-[#f5f5f7] sm:grid-cols-[180px_1fr_110px_110px]" onClick={() => setAberto(aberto === n.lider.id ? null : n.lider.id)}>
+                  <div className="min-w-0">
+                    <div className="truncate text-[16px] font-medium">{n.lider.nome}</div>
+                    <div className="truncate text-[13px] text-[#86868b]">{n.lider.papel}{n.lider.time === "casa" && n.lider.casas.length > 1 ? ` · ${n.lider.casas.map((x) => NOMES[x]).join(", ")}` : ""}</div>
+                  </div>
+                  <div className="order-3 col-span-2 flex items-center gap-3 sm:order-none sm:col-span-1">
+                    <Barra v={n.nota} />
+                    <span className="w-12 shrink-0 text-right text-[15px] font-semibold tabular-nums">{n.nota == null ? "—" : nf(0).format(n.nota)}</span>
+                  </div>
+                  <div className="text-right tabular-nums">
+                    <div className="text-[15px] font-medium">{brl(n.bonus.fc)}</div>
+                    <div className="text-[12px] text-[#86868b]">projetado</div>
+                  </div>
+                  <div className="hidden text-right tabular-nums sm:block">
+                    <div className="text-[15px] text-[#248a3d]">{brl(n.bonus.meta)}</div>
+                    <div className="text-[12px] text-[#86868b]">na meta</div>
+                  </div>
+                </button>
+                {aberto === n.lider.id ? <DetalheLider n={n} docs={docs} pending={pending} save={save} /> : null}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ))}
+
+      {time === "socio" ? (
+        <Card title="Felipe e Bruno: como dividir Campos" sub="Bônus de cada um se Campos bater a meta, em cada formato">
+          <div className="grid gap-3 lg:grid-cols-3">
+            {simOpc.map(({ o, felipe, bruno }) => (
+              <div key={o.k} className={cn("flex flex-col rounded-[16px] p-4", opcAtual === o.k ? "bg-[#e8f1fd] ring-2 ring-[#0071e3]" : "bg-[#f5f5f7]")}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[16px] font-semibold">{o.nome}</div>
+                  {o.k === "C" ? <span className="rounded-full bg-[#0071e3] px-2 py-0.5 text-[11px] font-medium text-white">recomendo</span> : null}
+                </div>
+                <p className="mt-1 flex-1 text-[14px] text-[#6e6e73]">{o.resumo}</p>
+                <div className="mt-3 grid grid-cols-2 gap-2 text-[13px] tabular-nums">
+                  <div><div className="text-[#86868b]">Felipe</div><div className="text-[15px] font-semibold">{brl(felipe.bonus.meta)}</div><div className="text-[#86868b]">{felipe.lider.kpis.map(([k, p]) => `${CURTO[k] ?? KPI[k].nome} ${p}`).join(" · ")}</div></div>
+                  <div><div className="text-[#86868b]">Bruno</div><div className="text-[15px] font-semibold">{brl(bruno.bonus.meta)}</div><div className="text-[#86868b]">{bruno.lider.kpis.map(([k, p]) => `${CURTO[k] ?? KPI[k].nome} ${p}`).join(" · ")}</div></div>
+                </div>
+                {opcAtual === o.k ? (
+                  <div className="mt-3 text-[13px] font-medium text-[#0071e3]">Em uso</div>
+                ) : (
+                  <button className="mt-3 self-start text-[14px] text-[#0071e3] hover:underline" disabled={pending} onClick={() => save("premissas", "socios_campos", { tipo: "config", opcao: o.k })}>Usar este formato</button>
+                )}
+              </div>
+            ))}
+          </div>
+          <p className="mt-3 text-[13px] text-[#86868b]">Recomendo o formato com pesos: os dois sentem o lucro de Campos inteiro, então ninguém empurra problema para o outro, e o peso em vendas aproveita o que o Felipe faz melhor.</p>
+        </Card>
+      ) : null}
+
+      <Card title="Lançar indicadores do mês" sub="Risposta, NPS, nutricionista, estoque, ficha técnica, pessoas e Campos Hall. Financeiro vem sozinho do DRE.">
+        <div className="mb-4 flex flex-wrap gap-3">
+          <Seletor value={casa} onChange={setCasa} opcoes={CASAS_KPI.map(([v]) => v)} />
+          <div className="relative inline-block">
+            <select value={mes} onChange={(ev) => setMes(Number(ev.target.value))} className="appearance-none rounded-full bg-white py-2 pl-4 pr-9 text-[15px] font-medium shadow-[0_1px_3px_rgba(0,0,0,0.1)] outline-none ring-[#0071e3] focus:ring-2">
+              {MES_LONGO.map((m, i) => <option key={m} value={i + 1}>{m}{kpiReal.some((r) => r.casa === casa && Number(r.mes) === i + 1) ? " ✓" : ""}</option>)}
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-[#86868b]" />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          {campos.map((f) => {
+            const d = KPI[f];
+            const metaBi = casa === "campos_hall" ? metasBi.casas.campos_hall?.ch_receita?.m?.[mes - 1] : (metasBi.casas as any)[casa]?.[f]?.m?.[mes - 1];
+            return (
+              <Field key={f} label={`${d.nome}${d.unid === "pct" ? " (%)" : d.unid === "rs" ? " (R$)" : ""}`}>
+                <input inputMode="decimal" className={inputCls} value={vals[f] ?? ""} onChange={(ev) => setVals((v) => ({ ...v, [f]: ev.target.value }))} placeholder={metaBi != null ? `meta ${d.unid === "pct" ? nf(1).format(metaBi * 100) : nf(0).format(metaBi)}` : d.ajuda ?? ""} />
+              </Field>
+            );
+          })}
+        </div>
+        <button
+          className={cn(btnCls, "mt-4")}
+          disabled={pending}
+          onClick={() => {
+            const d: Row = { tipo: "kpi", casa, mes };
+            for (const f of campos) { const n = toNum(vals[f] ?? ""); if (n != null) d[f] = KPI[f].unid === "pct" ? n / 100 : n; }
+            save("real_mes", `kpi_${casa}_${String(mes).padStart(2, "0")}`, d);
+          }}
+        >
+          Salvar {MES_LONGO[mes - 1]}
+        </button>
+      </Card>
+      <p className="px-1 text-[13px] text-[#86868b]">Metas não financeiras: mapa do BI de 18/12. Metas financeiras: as do painel, com o orçado como piso e a meta como alvo. Meta sem realizado lançado fica fora da nota até ser lançada.</p>
+    </>
+  );
+}
+
+function DetalheLider({ n, docs, pending, save }: { n: Nota; docs: Docs; pending: boolean; save: (c: string, id: string, d: Row, ok?: () => void) => void }) {
+  const [edit, setEdit] = useState(false);
+  const [v, setV] = useState<Record<string, string>>({});
+  const abrirEdicao = () => {
+    setV({ cota: show(Math.round(n.lider.cota * 1000) / 10), salario: n.lider.salario ? show(n.lider.salario) : "", ...Object.fromEntries(n.linhas.map((x) => [x.k, show(x.peso)])) });
+    setEdit(true);
+  };
+  const somaPesos = n.linhas.reduce((a, x) => a + (toNum(v[x.k] ?? "") ?? 0), 0);
+  return (
+    <div className="mx-2 mb-3 rounded-[16px] bg-[#f5f5f7] p-4">
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[560px] text-[13px] tabular-nums">
+          <thead>
+            <tr className="text-[#86868b]">
+              <th className="py-1.5 text-left font-medium">Meta</th>
+              <th className="px-2 py-1.5 text-right font-medium">Peso</th>
+              <th className="px-2 py-1.5 text-right font-medium">Piso (0)</th>
+              <th className="px-2 py-1.5 text-right font-medium">Meta (100)</th>
+              <th className="px-2 py-1.5 text-right font-medium">Realizado</th>
+              <th className="py-1.5 pl-2 text-right font-medium">Pontos</th>
+            </tr>
+          </thead>
+          <tbody>
+            {n.linhas.map((x) => (
+              <tr key={x.k} className="border-t border-[#e8e8ed]">
+                <td className="py-1.5">{KPI[x.k].nome}{KPI[x.k].fonte === "manual" && x.meses ? <span className="text-[#86868b]"> · {x.meses} {x.meses === 1 ? "mês" : "meses"}</span> : null}</td>
+                <td className="px-2 py-1.5 text-right">{edit ? <input inputMode="decimal" className="w-14 rounded-[8px] bg-white px-2 py-1 text-right outline-none ring-[#0071e3] focus:ring-2" value={v[x.k] ?? ""} onChange={(e) => setV((o) => ({ ...o, [x.k]: e.target.value }))} /> : x.peso}</td>
+                <td className="px-2 py-1.5 text-right text-[#86868b]">{fmtKpi(x.k, x.piso)}</td>
+                <td className="px-2 py-1.5 text-right">{fmtKpi(x.k, x.meta)}</td>
+                <td className="px-2 py-1.5 text-right">{x.real == null ? <span className="text-[#c7c7cc]">a lançar</span> : fmtKpi(x.k, x.real)}</td>
+                <td className={cn("py-1.5 pl-2 text-right font-semibold", x.pts == null ? "text-[#c7c7cc]" : x.pts >= 100 ? "text-[#248a3d]" : x.pts >= 50 ? "text-[#c93400]" : "text-[#ff3b30]")}>{x.pts == null ? "—" : nf(0).format(x.pts)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-[13px] text-[#6e6e73]">
+        {edit ? (
+          <>
+            <label className="flex items-center gap-2">Cota do pool (%) <input inputMode="decimal" className="w-16 rounded-[8px] bg-white px-2 py-1 text-right outline-none ring-[#0071e3] focus:ring-2" value={v.cota ?? ""} onChange={(e) => setV((o) => ({ ...o, cota: e.target.value }))} /></label>
+            <label className="flex items-center gap-2">Salário (R$) <input inputMode="decimal" className="w-28 rounded-[8px] bg-white px-2 py-1 text-right outline-none ring-[#0071e3] focus:ring-2" value={v.salario ?? ""} onChange={(e) => setV((o) => ({ ...o, salario: e.target.value }))} /></label>
+            <span className={cn(Math.abs(somaPesos - 100) > 0.5 && "text-[#c93400]")}>Pesos somam {nf(0).format(somaPesos)}</span>
+            <button
+              className={btnCls}
+              disabled={pending}
+              onClick={() => {
+                const d: Row = { tipo: "lider", cota: (toNum(v.cota ?? "") ?? n.lider.cota * 100) / 100, salario: toNum(v.salario ?? "") ?? 0 };
+                for (const x of n.linhas) d[`peso_${x.k}`] = toNum(v[x.k] ?? "") ?? x.peso;
+                const ex: Row = { ...(docs.premissas.find((p) => p.id === `lider_${n.lider.id}`) ?? {}), ...d };
+                delete ex.id;
+                save("premissas", `lider_${n.lider.id}`, ex, () => setEdit(false));
+              }}
+            >
+              Salvar
+            </button>
+            <button className="text-[#0071e3]" onClick={() => setEdit(false)}>Cancelar</button>
+          </>
+        ) : (
+          <>
+            <span>Cota do pool: {pct(n.lider.cota, 1)}</span>
+            <span>Pool projetado: {brl(n.pool.fc)} · na meta: {brl(n.pool.meta)}</span>
+            <span>{n.teto != null ? `Teto: ${brl(n.teto)}` : "Sem salário informado, sem teto"}</span>
+            {n.lider.diferido ? <span>Metade paga depois do balanço</span> : null}
+            <button className="text-[#0071e3] hover:underline" onClick={abrirEdicao}>Ajustar pesos, cota e salário</button>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 

@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import base from "@/lib/gestao/plano_base.json";
+import bi from "@/lib/gestao/metas_bi.json";
+import { modeloFn, somarFn } from "@/lib/gestao/calc";
+import { LIDERES, lideresFn, notasFn, pontos } from "@/lib/gestao/metas";
+
+const prem = [
+  { id: "campos", nome: "Campos", tipo: "rest", orc_receita: 32000000, meta_rec_pct: 8, imp_pp: 2 },
+  { id: "mamma", nome: "Mamma", tipo: "rest", orc_receita: 12000000, meta_rec_pct: 8, cmv_pp: 1 },
+  { id: "holding", nome: "Holding", tipo: "holding" },
+];
+
+describe("metas e bônus", () => {
+  it("pontos: piso vale 0, meta vale 100, vendas acima da meta até 120", () => {
+    expect(pontos("fat", { piso: 100, meta: 110, real: 100 })).toBe(0);
+    expect(pontos("fat", { piso: 100, meta: 110, real: 105 })).toBeCloseTo(50);
+    expect(pontos("fat", { piso: 100, meta: 110, real: 200 })).toBe(120);
+    expect(pontos("cmv", { piso: 0.25, meta: 0.23, real: 0.24 })).toBeCloseTo(50);
+    expect(pontos("nps", { piso: 75, meta: 80, real: 90 })).toBe(100);
+  });
+  it("a soma das cotas de cada casa não passa de 100%", () => {
+    for (const c of ["campos", "mamma", "bambam", "amauri", "nami"]) {
+      const s = LIDERES.filter((l) => l.time === "casa" && l.casas.includes(c)).reduce((a, l) => a + l.cota, 0);
+      expect(s).toBeLessThanOrEqual(1.0001);
+    }
+    for (const l of LIDERES) expect(l.kpis.reduce((a, [, p]) => a + p, 0)).toBe(100);
+  });
+  it("no orçado ninguém recebe; na meta o pool da casa é 15% do excedente", () => {
+    const ents = modeloFn(base as never, prem, [], [], "orc");
+    const views: Record<string, (typeof ents)[number]> = Object.fromEntries(ents.map((e) => [e.ent, e]));
+    views.grupo = somarFn(ents, "G", true);
+    const n = notasFn(lideresFn(prem), views, bi, []);
+    expect(n.every((x) => x.bonus.fc === 0)).toBe(true);
+    const michel = n.find((x) => x.lider.id === "michel")!;
+    const c = views.campos, exc = c.der.ll.meta.reduce((a: number, v) => a + (v ?? 0), 0) - c.der.ll.orc.reduce((a: number, v) => a + (v ?? 0), 0);
+    expect(michel.bonus.meta).toBeCloseTo(0.15 * 0.225 * exc, 0);
+  });
+  it("lançar indicador entra na nota", () => {
+    const ents = modeloFn(base as never, prem, [], [], "meta");
+    const views = Object.fromEntries(ents.map((e) => [e.ent, e]));
+    const n = notasFn(lideresFn(prem), views, bi, [{ tipo: "kpi", casa: "campos", mes: 1, r_servico: 95, nps: 80, extras: 0.005, r_ambiente: 94 }]);
+    const m = n.find((x) => x.lider.id === "michel")!;
+    expect(m.medido).toBe(1);
+    expect(m.nota).toBeGreaterThanOrEqual(99);
+  });
+});
