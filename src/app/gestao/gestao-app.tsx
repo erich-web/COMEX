@@ -9,6 +9,7 @@ import { deleteGestaoDoc, saveGestaoBatch, saveGestaoDoc } from "@/actions/gesta
 import { toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import metasBi from "@/lib/gestao/metas_bi.json";
+import { Apresentacao } from "./apresentacao";
 import { KPI, OPCOES_CAMPOS, POOL_CASA, POOL_CORP, POOL_SOCIO, TETO_SALARIOS, lideresFn, notasFn, type Nota } from "@/lib/gestao/metas";
 import {
   BONUS_PCT, CAT_NOME, CATS, CUSTO, DRE, MESES, UNIDADES, bonusFn, desviosFn, importarFn, inicParaMovs, iso, modeloFn, mondayOf, movsParaInic, pedeComentario,
@@ -819,6 +820,7 @@ function Metas({ c, docs }: { c: Calc; docs: Docs }) {
   const { pending, save } = useSave();
   const [time, setTime] = useState<"casa" | "corp" | "socio">("casa");
   const [aberto, setAberto] = useState<string | null>(null);
+  const [apresentar, setApresentar] = useState(false);
   const kpiReal = useMemo(() => docs.real_mes.filter((r) => r.tipo === "kpi"), [docs.real_mes]);
   const notas = useMemo(() => notasFn(lideresFn(docs.premissas), c.views, metasBi, kpiReal), [docs.premissas, c.views, kpiReal]);
   const opcAtual = docs.premissas.find((p) => p.id === "socios_campos")?.opcao ?? "C";
@@ -854,10 +856,11 @@ function Metas({ c, docs }: { c: Calc; docs: Docs }) {
               {totFc > 0 ? `${brl(totFc)} de bônus no ano projetado.` : "Com o ano no orçado, ninguém recebe bônus."}
             </h2>
             <p className="mt-2 text-[16px] text-[#6e6e73]">Se todas as casas baterem a meta, o bônus do ano é {brl(totMeta)}, para {notas.length} líderes e sócios. Bônus só sai do lucro que passa do orçado.</p>
+            <button className={cn(btnCls, "mt-5")} onClick={() => setApresentar(true)}>Apresentar para o time</button>
           </div>
           <ol className="space-y-3 text-[15px]">
             {[
-              ["O lucro paga o bônus", `Cada casa separa ${pct(POOL_CASA, 0)} do lucro acima do orçado. O corporativo divide ${pct(POOL_CORP, 0)} do excedente dos restaurantes, e os sócios mais ${pct(POOL_SOCIO, 0)} da região deles.`],
+              ["O lucro paga o bônus", `Cada casa separa ${pct(POOL_CASA, 0)} do lucro acima do orçado. O corporativo divide ${pct(POOL_CORP, 0)} do excedente das casas, e os sócios mais ${pct(POOL_SOCIO, 0)} da região deles.`],
               ["A nota decide quanto cada um leva", "Cada líder tem de 4 a 7 metas com pesos. No orçado a meta vale 0, na meta vale 100, e acima dela, até 120 em vendas e lucro."],
               ["Tem teto e tem prazo", `Até ${TETO_SALARIOS} salários por pessoa. Adiantamento em agosto e acerto em dezembro. Sócios recebem metade em dezembro e metade depois do balanço.`],
             ].map(([t, d], i) => (
@@ -964,6 +967,7 @@ function Metas({ c, docs }: { c: Calc; docs: Docs }) {
           Salvar {MES_LONGO[mes - 1]}
         </button>
       </Card>
+      {apresentar ? <Apresentacao notas={notas} views={c.views} onClose={() => setApresentar(false)} /> : null}
       <p className="px-1 text-[13px] text-[#86868b]">Metas não financeiras: mapa do BI de 18/12. Metas financeiras: as do painel, com o orçado como piso e a meta como alvo. Meta sem realizado lançado fica fora da nota até ser lançada.</p>
     </>
   );

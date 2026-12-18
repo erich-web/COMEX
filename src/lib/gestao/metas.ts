@@ -94,7 +94,7 @@ export const OPCOES_CAMPOS: { k: "A" | "B" | "C"; nome: string; resumo: string; 
 ];
 
 export const POOL_CASA = 0.15; // Erich: 15% do lucro acima do orçado
-export const POOL_CORP = 0.1; // corporativo: 10% do excedente dos restaurantes
+export const POOL_CORP = 0.05; // corporativo: 5% do excedente dos restaurantes (recomendação de 18/12)
 export const POOL_SOCIO = 0.1; // sócios: 10% extra do excedente da região, metade diferida
 export const TETO_SALARIOS = 3;
 const RESTAURANTES = ["campos", "amauri", "mamma", "nami", "bambam", "casa_amauri", "catering"];
