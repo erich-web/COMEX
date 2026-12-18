@@ -80,10 +80,11 @@ const sum = (a: Serie) => a.reduce((s: number, x) => s + (x ?? 0), 0);
 type Base = { ents: Record<string, { tipo: string; cats: { k: string; v: number[]; v26: number[] | null }[]; subs: { k: string; cat: string; nome: string; v: number[]; v26: number[] | null }[] }> };
 
 /** Iniciativas por empresa e mês (novas receitas e economias entram só na meta). */
-function inicMes(inic: R[], ent: string): number[] {
+function inicMes(inic: R[], ent: string, soContratado = false): number[] {
   const out = Z();
   for (const i of inic || []) {
     if (i.ent !== ent || i.tipo === "transferencia") continue;
+    if (soContratado && i.status !== "Contratado") continue;
     const v = num(i.valor_mes);
     if (v === null) continue;
     for (let m = 1; m <= 12; m++) if (m >= n0(i.inicio || 1) && m <= n0(i.fim || 12)) out[m - 1] += v;
@@ -145,7 +146,7 @@ export function modeloFn(base: Base, prem: R[], inic: R[], real: R[], restoPor: 
     // orçado por categoria
     const orc: Record<string, number[]> = {};
     for (const c of CATS) orc[c.k] = (baseCat(c.k)?.v ?? Z()).map((v) => v * escala(c.k));
-    orc.inic = Z();
+    orc.inic = inicMes(inic, ent, true); // contratado entra também no orçado
     orc.transf = transfMes(inic, ent);
 
     // meta por categoria
@@ -432,4 +433,109 @@ export function importarFn(texto: string, e: Empresa, mesUnico: number): { meses
     if (achou) ok.push(l[0]);
   }
   return { meses, ok, ignorados };
+}
+
+/* ---------- planejador de caixa sem dívida ---------- */
+/** `${ent}_${mes}` -> + aporte da holding na empresa, − distribuição da empresa para a holding.
+ *  `ponte_${mes}` -> + dinheiro de fora entrando na holding (sócios ou empréstimo curto), − devolução. */
+export type Movs = Record<string, number>;
+export type Lacuna = { ent: string; mes: number; valor: number };
+const PONTE = "ponte";
+
+export function movsParaInic(m: Movs): R[] {
+  const out: R[] = [];
+  for (const [k, v] of Object.entries(m)) {
+    if (!v || Math.abs(v) < 1) continue;
+    const i = k.lastIndexOf("_"), ent = k.slice(0, i), mes = Number(k.slice(i + 1));
+    const val = Math.round(Math.abs(v));
+    const base = { id: `mov_${ent}_${mes}`, tipo: "transferencia", valor_mes: val, inicio: mes, fim: mes, plano: 1 };
+    if (ent === PONTE) out.push(v > 0 ? { ...base, nome: "Ponte: entrada de sócios ou empréstimo", ent: "socios", destino: "holding" } : { ...base, nome: "Ponte: devolução", ent: "holding", destino: "socios" });
+    else out.push(v > 0 ? { ...base, nome: "Aporte da holding", ent: "holding", destino: ent } : { ...base, nome: "Distribuição para a holding", ent, destino: "holding" });
+  }
+  return out;
+}
+export function inicParaMovs(inic: R[]): Movs {
+  const m: Movs = {};
+  const add = (k: string, v: number) => { m[k] = (m[k] ?? 0) + v; };
+  for (const i of inic || []) {
+    if (!i.plano || i.tipo !== "transferencia") continue;
+    const v = n0(i.valor_mes), mes = n0(i.inicio);
+    if (i.ent === "socios") add(`${PONTE}_${mes}`, v);
+    else if (i.destino === "socios") add(`${PONTE}_${mes}`, -v);
+    else if (i.ent === "holding") add(`${i.destino}_${mes}`, v);
+    else add(`${i.ent}_${mes}`, -v);
+  }
+  return m;
+}
+/** Saldo em aberto da ponte no fim de cada mês. */
+export function ponteSaldo(m: Movs): number[] {
+  let s = 0;
+  return Z().map((_, i) => (s += m[`${PONTE}_${i + 1}`] ?? 0));
+}
+
+const D10 = 10000;
+const baixo = (v: number) => Math.floor(v / D10) * D10;
+const cima = (v: number) => Math.ceil(v / D10) * D10;
+
+/**
+ * Plano sem dívida, mês a mês: quem fica abaixo do caixa mínimo recebe aporte da holding; se a holding não tiver,
+ * as empresas com sobra até dezembro distribuem para ela. O que nem assim fecha vira ponte (sócios ou empréstimo curto),
+ * devolvida assim que sobrar caixa. Valores em múltiplos de R$ 10 mil.
+ */
+export function planoSemDividaFn(base: any, prem: R[], inicSemPlano: R[], real: R[], restoPor: "orc" | "meta", cen: "orc" | "meta" | "fc"): { movs: Movs; lacunas: Lacuna[] } {
+  const movs: Movs = {};
+  const P: R = Object.fromEntries((prem || []).map((p) => [p.id, p]));
+  const minDe = (ent: string) => n0(P[ent]?.caixa_min);
+  const rodar = () => modeloFn(base, prem, [...inicSemPlano, ...movsParaInic(movs)], real, restoPor);
+  const cx = (e: Empresa) => e.der.caixa[cen] as number[];
+  const folga = (e: Empresa, m: number) => Math.min(...cx(e).slice(m).map((v) => v - minDe(e.ent)));
+  const add = (k: string, v: number) => { movs[k] = (movs[k] ?? 0) + v; };
+  const puxar = (ents: Empresa[], m: number, quanto: number, exceto: string) => {
+    let tirou = 0;
+    const doadores = ents.filter((d) => d.tipo !== "holding" && d.ent !== exceto && baixo(folga(d, m)) >= D10).sort((a, b) => folga(b, m) - folga(a, m));
+    for (const d of doadores) {
+      if (tirou >= quanto) break;
+      const v = Math.min(cima(quanto - tirou), baixo(folga(d, m)));
+      if (v < D10) continue;
+      add(`${d.ent}_${m + 1}`, -v);
+      tirou += v;
+    }
+    return tirou;
+  };
+  for (let m = 0; m < 12; m++) {
+    for (let guard = 0; guard < 15; guard++) {
+      const ents = rodar();
+      const hold = ents.find((e) => e.ent === "holding");
+      const precisa = ents.filter((e) => e.tipo !== "holding" && cx(e)[m] < minDe(e.ent) - 1).sort((a, b) => cx(a)[m] - minDe(a.ent) - (cx(b)[m] - minDe(b.ent)));
+      if (!hold) break;
+      if (precisa.length) {
+        const e = precisa[0];
+        const falta = cima(minDe(e.ent) - cx(e)[m]);
+        let tem = Math.max(0, baixo(folga(hold, m)));
+        if (tem < falta) tem += puxar(ents, m, falta - tem, e.ent);
+        if (tem < falta) add(`${PONTE}_${m + 1}`, falta - tem);
+        add(`${e.ent}_${m + 1}`, falta);
+        continue;
+      }
+      // holding abaixo do mínimo dela: traz de quem sobra, senão ponte
+      if (cx(hold)[m] < minDe("holding") - 1) {
+        const falta = cima(minDe("holding") - cx(hold)[m]);
+        const t = puxar(ents, m, falta, "");
+        if (t < falta) add(`${PONTE}_${m + 1}`, falta - t);
+        continue;
+      }
+      // devolve a ponte com o que sobrar
+      const aberto = ponteSaldo(movs)[m];
+      if (aberto > 1) {
+        let v = Math.min(aberto, Math.max(0, baixo(folga(hold, m))));
+        if (v < aberto) v += puxar(ents, m, aberto - v, "");
+        v = Math.min(v, aberto);
+        if (v >= D10) { add(`${PONTE}_${m + 1}`, -v); continue; }
+      }
+      break;
+    }
+  }
+  for (const k of Object.keys(movs)) if (Math.abs(movs[k]) < 1) delete movs[k];
+  const lacunas = Z().map((_, i) => ({ ent: PONTE, mes: i + 1, valor: movs[`${PONTE}_${i + 1}`] ?? 0 })).filter((l) => l.valor > 0);
+  return { movs, lacunas };
 }

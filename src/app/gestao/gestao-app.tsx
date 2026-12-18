@@ -5,12 +5,12 @@ import { Fragment, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronDown, ChevronLeft, ChevronRight, Plus, Trash2 } from "lucide-react";
-import { deleteGestaoDoc, saveGestaoDoc } from "@/actions/gestao";
+import { deleteGestaoDoc, saveGestaoBatch, saveGestaoDoc } from "@/actions/gestao";
 import { toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import {
-  BONUS_PCT, CAT_NOME, CATS, CUSTO, DRE, MESES, UNIDADES, bonusFn, desviosFn, importarFn, iso, modeloFn, mondayOf, pedeComentario,
-  semanasFn, serie, somarFn, statusFn, total, ultimoFechado, type Cen, type Empresa,
+  BONUS_PCT, CAT_NOME, CATS, CUSTO, DRE, MESES, UNIDADES, bonusFn, desviosFn, importarFn, inicParaMovs, iso, modeloFn, mondayOf, movsParaInic, pedeComentario,
+  planoSemDividaFn, ponteSaldo, semanasFn, serie, somarFn, statusFn, total, ultimoFechado, type Cen, type Empresa, type Lacuna, type Movs,
 } from "@/lib/gestao/calc";
 
 type Row = Record<string, any>;
@@ -205,19 +205,24 @@ function useSave() {
       ok?.();
       router.refresh();
     });
+  const saveBatch = (upserts: { colecao: string; id: string; data: Row }[], deletes: { colecao: string; id: string }[], ok?: () => void) =>
+    start(async () => {
+      const r = await saveGestaoBatch({ upserts, deletes });
+      if (r.ok) { toast(r.message ?? "Salvo"); ok?.(); router.refresh(); } else toast.error(r.error);
+    });
   const remove = (c: string, id: string, ok?: () => void) =>
     start(async () => {
       const r = await deleteGestaoDoc(c, id);
       if (r.ok) { toast(r.message ?? "Removido"); ok?.(); router.refresh(); } else toast.error(r.error);
     });
-  return { pending, save, saveMany, remove };
+  return { pending, save, saveMany, saveBatch, remove };
 }
 
 /* ================================================================ */
 type Calc = { ents: Empresa[]; views: Record<string, Empresa>; desvios: ReturnType<typeof desviosFn>; semanas: Row[]; ultimo: number };
 
 export function GestaoApp({ base, docs, loadError }: { base: any; docs: Docs; loadError: string | null }) {
-  const [tab, setTab] = useState<Tab>("geral");
+  const [tab, setTab] = useState<Tab>("caixa");
   const [sel, setSel] = useState("grupo");
   const [resto, setResto] = useState<"orc" | "meta">("orc");
   const [lanc, setLanc] = useState<{ ent: string; mes: number }>({ ent: "campos", mes: 1 });
@@ -247,13 +252,21 @@ export function GestaoApp({ base, docs, loadError }: { base: any; docs: Docs; lo
               <button className="text-[#0071e3] hover:underline" onClick={() => setResto(resto === "orc" ? "meta" : "orc")}>{resto === "orc" ? "orçado" : "meta"}</button>.
             </p>
           </div>
-          <Segmented value={tab} onChange={setTab} options={[["geral", "Visão geral"], ["dre", "DRE"], ["caixa", "Caixa"], ["semanas", "Semanas"], ["lancar", "Lançar"], ["ajustes", "Ajustes"]]} />
+          <Segmented value={tab} onChange={setTab} options={[["caixa", "Caixa"], ["geral", "Resultado"], ["dre", "DRE"], ["semanas", "Semanas"], ["lancar", "Lançar"], ["ajustes", "Ajustes"]]} />
         </div>
         {loadError ? <p className="mt-4 rounded-[14px] bg-[#fff2f2] px-4 py-3 text-[15px] text-[#d70015]">{loadError}</p> : null}
         <div className="mt-6 space-y-4 sm:mt-8">
           {tab === "geral" && <Geral c={calc} abrir={abrir} lancar={(ent, mes) => { setLanc({ ent, mes }); setTab("lancar"); }} />}
           {tab === "dre" && <DreView c={calc} sel={sel} setSel={setSel} />}
-          {tab === "caixa" && <Caixa c={calc} sel={sel} setSel={setSel} />}
+          {tab === "caixa" && (
+            <>
+              <Planejador base={base} docs={docs} resto={resto} abrirDetalhe={(e) => { setSel(e); document.getElementById("detalhe-caixa")?.scrollIntoView({ behavior: "smooth" }); }} />
+              <div id="detalhe-caixa" className="space-y-4 pt-6">
+                <h2 className="px-1 text-[22px] font-semibold tracking-[-0.01em]">Detalhe por empresa</h2>
+                <Caixa c={calc} sel={sel} setSel={setSel} />
+              </div>
+            </>
+          )}
           {tab === "semanas" && <Semanas c={calc} docs={docs} />}
           {tab === "lancar" && <Lancar c={calc} docs={docs} lanc={lanc} setLanc={setLanc} />}
           {tab === "ajustes" && <Ajustes c={calc} docs={docs} />}
@@ -476,6 +489,241 @@ function DreView({ c, sel, setSel }: { c: Calc; sel: string; setSel: (s: string)
   );
 }
 
+/* ---------- Planejador de caixa ---------- */
+const ORD_PLAN = ["holding", "campos", "amauri", "mamma", "nami", "bambam", "casa_amauri", "catering", "properties", "empreendimentos"];
+
+function CelulaMil({ valor, onCommit, className, placeholder }: { valor: number | null; onCommit: (v: number | null) => void; className?: string; placeholder?: string }) {
+  const txt = valor == null || Math.abs(valor) < 1 ? "" : nf(0).format(Math.round(valor / 1000));
+  const [edit, setEdit] = useState<string | null>(null);
+  const commit = () => {
+    if (edit == null) return;
+    const n = toNum(edit.replace("−", "-"));
+    setEdit(null);
+    onCommit(n == null ? null : n * 1000);
+  };
+  return (
+    <input
+      inputMode="decimal"
+      value={edit ?? txt}
+      placeholder={placeholder}
+      onFocus={(ev) => { setEdit(txt); requestAnimationFrame(() => ev.target.select()); }}
+      onChange={(ev) => setEdit(ev.target.value)}
+      onBlur={commit}
+      onKeyDown={(ev) => { if (ev.key === "Enter") (ev.target as HTMLInputElement).blur(); if (ev.key === "Escape") { setEdit(null); (ev.target as HTMLInputElement).blur(); } }}
+      className={cn("w-full min-w-0 rounded-[8px] border-0 bg-transparent px-1.5 py-1 text-right tabular-nums outline-none ring-[#0071e3] placeholder:text-[#d2d2d7] hover:bg-[#f0f0f5] focus:bg-white focus:ring-2", className)}
+    />
+  );
+}
+
+function Planejador({ base, docs, resto, abrirDetalhe }: { base: any; docs: Docs; resto: "orc" | "meta"; abrirDetalhe: (ent: string) => void }) {
+  const { pending, saveBatch } = useSave();
+  const [cen, setCen] = useState<"fc" | "orc" | "meta">("fc");
+  const salvos = useMemo(() => inicParaMovs(docs.iniciativas), [docs.iniciativas]);
+  const semPlano = useMemo(() => docs.iniciativas.filter((i) => !i.plano), [docs.iniciativas]);
+  const [movs, setMovs] = useState<Movs | null>(null);
+  const [premD, setPremD] = useState<Record<string, Row>>({});
+  const [lacunas, setLacunas] = useState<Lacuna[] | null>(null);
+  const mv = movs ?? salvos;
+  const prem = useMemo(() => docs.premissas.map((p) => (premD[p.id] ? { ...p, ...premD[p.id] } : p)), [docs.premissas, premD]);
+  const ents = useMemo(() => modeloFn(base, prem, [...semPlano, ...movsParaInic(mv)], docs.real_mes, resto), [base, prem, semPlano, mv, docs.real_mes, resto]);
+  const grupo = useMemo(() => somarFn(ents, NOMES.grupo, true), [ents]);
+  const sujo = movs != null || Object.keys(premD).length > 0;
+  const by = Object.fromEntries(ents.map((e) => [e.ent, e]));
+  const cx = (e: Empresa) => e.der.caixa[cen] as number[];
+
+  const abaixo: { ent: string; mes: number; falta: number }[] = [];
+  for (const e of ents) cx(e).forEach((v, i) => { if (v < e.caixa_min - 1) abaixo.push({ ent: e.ent, mes: i + 1, falta: e.caixa_min - v }); });
+  const porMes = MESES.map((_, i) => abaixo.filter((a) => a.mes === i + 1).reduce((s, a) => s + a.falta, 0));
+  const pior = porMes.indexOf(Math.max(...porMes));
+  const empresasAbaixo = new Set(abaixo.map((a) => a.ent)).size;
+  const gcx = grupo.der.caixa[cen] as number[];
+  const gmin = Math.min(...gcx);
+  const holdNet = (i: number) => -ORD_PLAN.slice(1).reduce((s, e) => s + (mv[`${e}_${i + 1}`] ?? 0), 0) + (mv[`ponte_${i + 1}`] ?? 0);
+  const empMov = Object.entries(mv).filter(([k]) => !k.startsWith("ponte_")).map(([, v]) => v);
+  const totDist = empMov.filter((v) => v < 0).reduce((s, v) => s - v, 0);
+  const totAporte = empMov.filter((v) => v > 0).reduce((s, v) => s + v, 0);
+  const ponte = ponteSaldo(mv);
+  const pontePico = Math.max(0, ...ponte), ponteMes = ponte.indexOf(pontePico);
+  const ponteFim = ponte.findIndex((v, i) => i > ponteMes && v < 1);
+
+  const sugerir = () => {
+    const r = planoSemDividaFn(base, prem, semPlano, docs.real_mes, resto, cen);
+    setMovs(r.movs);
+    setLacunas(r.lacunas);
+  };
+  const setMov = (ent: string, m: number, v: number | null) => setMovs((x) => { const n = { ...(x ?? salvos) }; if (v == null || Math.abs(v) < 1) delete n[`${ent}_${m}`]; else n[`${ent}_${m}`] = v; return n; });
+  const setPrem = (ent: string, f: string, v: number | null) => setPremD((x) => ({ ...x, [ent]: { ...x[ent], [f]: v ?? 0 } }));
+  const salvar = () => {
+    const novos = movsParaInic(mv);
+    const ids = new Set(novos.map((n) => n.id));
+    const upserts = [
+      ...novos.map((n) => { const d = { ...n }; delete d.id; return { colecao: "iniciativas", id: n.id, data: d }; }),
+      ...Object.keys(premD).map((ent) => { const d = { ...docs.premissas.find((p) => p.id === ent), ...premD[ent] }; delete d.id; return { colecao: "premissas", id: ent, data: d }; }),
+    ];
+    const deletes = docs.iniciativas.filter((i) => i.plano && !ids.has(i.id)).map((i) => ({ colecao: "iniciativas", id: i.id }));
+    saveBatch(upserts, deletes, () => { setMovs(null); setPremD({}); setLacunas(null); });
+  };
+
+  const titulo = abaixo.length > 0
+    ? `Falta caixa em ${empresasAbaixo} ${empresasAbaixo === 1 ? "empresa" : "empresas"}.`
+    : pontePico > 1
+      ? `Sem dívida, com uma ponte de ${brl(pontePico)}.`
+      : "Dá para atravessar 2027 sem dívida.";
+  const sub = abaixo.length > 0
+    ? `O maior buraco é em ${MES_LONGO[pior]}: ${brl(porMes[pior])}. Toque em “Montar plano sem dívida” e eu distribuo o caixa que sobra entre as empresas, passando pela holding.`
+    : pontePico > 1
+      ? `Movendo o caixa que sobra entre as empresas, falta pouco: no pico, em ${MES_LONGO[ponteMes]}, ${brl(pontePico)} que podem vir dos sócios ou de um empréstimo curto${ponteFim >= 0 ? `, devolvidos até ${MES_LONGO[ponteFim]}` : ", e não dá para devolver dentro do ano"}.`
+      : `Nenhuma empresa fica abaixo do caixa mínimo, nem a holding. O grupo chega a dezembro com ${brl(gcx[11])}.`;
+  void lacunas;
+
+  // movimentos em frases, por mês
+  const frases = MESES.map((_, i) => {
+    const d = ORD_PLAN.slice(1).filter((e) => (mv[`${e}_${i + 1}`] ?? 0) < -1).map((e) => `${NOMES[e]} ${brl(-mv[`${e}_${i + 1}`])}`);
+    const a = ORD_PLAN.slice(1).filter((e) => (mv[`${e}_${i + 1}`] ?? 0) > 1).map((e) => `${NOMES[e]} ${brl(mv[`${e}_${i + 1}`])}`);
+    const p = mv[`ponte_${i + 1}`] ?? 0;
+    return { i, d, a, p };
+  }).filter((f) => f.d.length || f.a.length || Math.abs(f.p) >= 1);
+
+  return (
+    <>
+      <section className={cn("rounded-[24px] p-6 sm:p-8", abaixo.length === 0 ? "bg-[#e9f8ee]" : "bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]")}>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-2xl">
+            <h2 className={cn("text-[26px] font-semibold leading-tight tracking-[-0.02em] sm:text-[32px]", abaixo.length === 0 ? "text-[#1d7a3a]" : "text-[#1d1d1f]")}>{titulo}</h2>
+            <p className="mt-2 text-[16px] text-[#6e6e73]">{sub}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button className={btnCls} onClick={sugerir}>Montar plano sem dívida</button>
+            {Object.keys(mv).length ? <button className="rounded-full px-4 py-2.5 text-[15px] text-[#0071e3] hover:bg-[#f0f0f5]" onClick={() => { setMovs({}); setLacunas(null); }}>Zerar movimentos</button> : null}
+          </div>
+        </div>
+        <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-4">
+          {[
+            ["Menor caixa do grupo", brl(gmin), MES_LONGO[gcx.indexOf(gmin)], gmin < 0],
+            ["Caixa do grupo em dezembro", brl(gcx[11]), "", gcx[11] < 0],
+            ["Distribuído para a holding", brl(totDist), "no ano", false],
+            ["Aportado pela holding", brl(totAporte), "no ano", false],
+          ].map(([l, v, s, bad]) => (
+            <div key={String(l)}>
+              <div className="text-[13px] text-[#86868b]">{l}</div>
+              <div className={cn("text-[22px] font-semibold tabular-nums tracking-[-0.01em]", bad && "text-[#ff3b30]")}>{v}</div>
+              {s ? <div className="text-[12px] text-[#86868b]">{s}</div> : null}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Segmented small value={cen} onChange={(v) => { setCen(v); setLacunas(null); }} options={[["fc", "Projetado"], ["orc", "Orçado"], ["meta", "Meta"]]} />
+        {sujo ? (
+          <div className="flex items-center gap-2">
+            <span className="text-[13px] text-[#86868b]">Alterações não salvas</span>
+            <button className="rounded-full px-4 py-2 text-[15px] text-[#0071e3] hover:bg-white" onClick={() => { setMovs(null); setPremD({}); setLacunas(null); }}>Descartar</button>
+            <button className={btnCls} disabled={pending} onClick={salvar}>Salvar plano</button>
+          </div>
+        ) : null}
+      </div>
+
+      <Card flush title="Caixa no fim de cada mês" sub="R$ mil. Digite direto na grade, como no Excel: na linha ↔ holding, número negativo é distribuição para a holding e positivo é aporte da holding. Caixa inicial e mínimo também se editam aqui.">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1080px] border-separate border-spacing-0 text-[13px] tabular-nums">
+            <thead>
+              <tr className="text-[#86868b]">
+                <th className="sticky left-0 z-10 w-[190px] bg-white py-2 pl-5 pr-2 text-left font-medium sm:pl-6">Empresa</th>
+                <th className="w-[72px] px-1 py-2 text-right font-medium">1º jan</th>
+                <th className="w-[72px] px-1 py-2 text-right font-medium">Mínimo</th>
+                {MESES.map((m) => <th key={m} className="px-1 py-2 text-right font-medium">{m}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {ORD_PLAN.map((ent) => {
+                const e = by[ent];
+                if (!e) return null;
+                const c = cx(e);
+                const hold = ent === "holding";
+                return (
+                  <Fragment key={ent}>
+                    <tr className={cn(hold && "font-semibold")}>
+                      <td className="sticky left-0 z-10 border-t border-[#e8e8ed] bg-white py-1.5 pl-5 pr-2 sm:pl-6">
+                        <button className="truncate text-left hover:text-[#0071e3]" onClick={() => abrirDetalhe(ent)}>{NOMES[ent]}</button>
+                      </td>
+                      <td className="border-t border-[#e8e8ed] px-0.5"><CelulaMil valor={e.caixa_ini} onCommit={(v) => setPrem(ent, "caixa_inicial", v)} placeholder="0" /></td>
+                      <td className="border-t border-[#e8e8ed] px-0.5"><CelulaMil valor={e.caixa_min} onCommit={(v) => setPrem(ent, "caixa_min", v)} placeholder="0" /></td>
+                      {c.map((v, i) => (
+                        <td key={i} className={cn("border-t border-[#e8e8ed] px-1.5 py-1.5 text-right", v < 0 ? "bg-[#fff1f0] text-[#d70015]" : v < e.caixa_min - 1 ? "bg-[#fff8eb] text-[#c93400]" : "")}>{mil(v)}</td>
+                      ))}
+                    </tr>
+                    <tr className="text-[#6e6e73]">
+                      <td className="sticky left-0 z-10 bg-white pb-1.5 pl-5 pr-2 text-[12px] sm:pl-6">{hold ? "recebe (+) ou aporta (−)" : "↔ holding"}</td>
+                      <td colSpan={2} />
+                      {MESES.map((_, i) => (
+                        <td key={i} className="px-0.5 pb-1.5">
+                          {hold ? (
+                            <div className={cn("px-1.5 py-1 text-right", holdNet(i) > 1 ? "text-[#0071e3]" : holdNet(i) < -1 ? "text-[#6e6e73]" : "text-[#d2d2d7]")}>{Math.abs(holdNet(i)) < 1 ? "·" : `${holdNet(i) > 0 ? "+" : ""}${mil(holdNet(i))}`}</div>
+                          ) : (
+                            <CelulaMil valor={mv[`${ent}_${i + 1}`] ?? null} onCommit={(v) => setMov(ent, i + 1, v)} placeholder="·" className={cn((mv[`${ent}_${i + 1}`] ?? 0) < 0 ? "text-[#0071e3]" : "text-[#248a3d]")} />
+                          )}
+                        </td>
+                      ))}
+                    </tr>
+                    {hold ? (
+                      <tr className="text-[#6e6e73]">
+                        <td className="sticky left-0 z-10 bg-white pb-1.5 pl-5 pr-2 text-[12px] sm:pl-6">Ponte: sócios ou empréstimo</td>
+                        <td colSpan={2} className="px-1.5 pb-1.5 text-right text-[11px] text-[#86868b]">em aberto →</td>
+                        {MESES.map((_, i) => (
+                          <td key={i} className="px-0.5 pb-1.5">
+                            <CelulaMil valor={mv[`ponte_${i + 1}`] ?? null} onCommit={(v) => setMov("ponte", i + 1, v)} placeholder={ponte[i] > 1 ? mil(ponte[i]) : "·"} className={(mv[`ponte_${i + 1}`] ?? 0) > 0 ? "text-[#c93400]" : "text-[#248a3d]"} />
+                          </td>
+                        ))}
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                );
+              })}
+              <tr className="font-semibold">
+                <td className="sticky left-0 z-10 border-t-2 border-[#d2d2d7] bg-white py-2 pl-5 pr-2 sm:pl-6">Grupo</td>
+                <td className="border-t-2 border-[#d2d2d7] px-1.5 py-2 text-right">{mil(grupo.caixa_ini)}</td>
+                <td className="border-t-2 border-[#d2d2d7]" />
+                {gcx.map((v, i) => <td key={i} className={cn("border-t-2 border-[#d2d2d7] px-1.5 py-2 text-right", v < 0 && "text-[#d70015]")}>{mil(v)}</td>)}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div className="flex flex-wrap gap-4 px-5 pt-4 text-[12px] text-[#86868b] sm:px-6">
+          <span className="inline-flex items-center gap-1.5"><span className="size-3 rounded-[3px] bg-[#fff1f0]" /> caixa negativo</span>
+          <span className="inline-flex items-center gap-1.5"><span className="size-3 rounded-[3px] bg-[#fff8eb]" /> abaixo do mínimo</span>
+          <span className="inline-flex items-center gap-1.5"><span className="text-[#0071e3]">−300</span> distribui para a holding</span>
+          <span className="inline-flex items-center gap-1.5"><span className="text-[#248a3d]">300</span> recebe aporte da holding</span>
+          <span className="inline-flex items-center gap-1.5"><span className="text-[#c93400]">300</span> ponte que entra; em cinza, o saldo em aberto</span>
+        </div>
+      </Card>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card title="O plano, mês a mês" sub={frases.length ? "Quem manda caixa para a holding e quem recebe" : undefined}>
+          {frases.length ? (
+            <ul className="space-y-3">
+              {frases.map((f) => (
+                <li key={f.i} className="text-[15px] leading-snug">
+                  <span className="font-semibold">{MES_LONGO[f.i]}.</span>{" "}
+                  {f.d.length ? <>Distribuem para a holding: {f.d.join(", ")}. </> : null}
+                  {f.a.length ? <>A holding aporta em: {f.a.join(", ")}. </> : null}
+                  {f.p > 1 ? <span className="text-[#c93400]">Entram {brl(f.p)} de ponte na holding. </span> : f.p < -1 ? <span className="text-[#248a3d]">A holding devolve {brl(-f.p)} da ponte.</span> : null}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-[15px] text-[#86868b]">Nenhum movimento ainda. Toque em “Montar plano sem dívida” ou digite na grade.</p>
+          )}
+        </Card>
+        <Card title="Caixa do grupo e da holding">
+          <Legend items={[["Grupo", "#1d1d1f"], ["Holding", "#0071e3"]]} />
+          <LineChart label="Caixa do grupo e da holding" data={MESES.map((_, i) => ({ g: gcx[i], h: by.holding ? cx(by.holding)[i] : null }))} series={[{ k: "g", n: "Grupo", c: "#1d1d1f" }, { k: "h", n: "Holding", c: "#0071e3" }]} />
+        </Card>
+      </div>
+    </>
+  );
+}
+
 /* ---------- Caixa ---------- */
 function Caixa({ c, sel, setSel }: { c: Calc; sel: string; setSel: (s: string) => void }) {
   const [cen, setCen] = useState<"orc" | "meta" | "fc">("fc");
@@ -494,7 +742,6 @@ function Caixa({ c, sel, setSel }: { c: Calc; sel: string; setSel: (s: string) =
     ["Caixa no fim do mês", (i) => cx[i], true],
   ];
   const linhasPonte = ponte.filter(([n, f, forte]) => forte || n === "Caixa no início do mês" || n === "Lucro líquido" || MESES.some((_, i) => Math.abs(f(i) ?? 0) >= 1));
-  const lista = ["grupo", ...EMPRESAS].map((k) => c.views[k]).filter(Boolean);
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
@@ -502,7 +749,7 @@ function Caixa({ c, sel, setSel }: { c: Calc; sel: string; setSel: (s: string) =
         <Segmented small value={cen} onChange={setCen} options={[["orc", "Orçado"], ["meta", "Meta"], ["fc", "Projetado"]]} />
       </div>
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-        <Stat label="Caixa em 1º de janeiro" value={brl(e.caixa_ini)} sub="Ajuste em Ajustes" />
+        <Stat label="Caixa em 1º de janeiro" value={brl(e.caixa_ini)} sub="Edite na grade acima" />
         <Stat label="Caixa em dezembro" value={brl(cx[11])} tone={cx[11] < 0 ? "bad" : undefined} />
         <Stat label="Menor caixa do ano" value={brl(min)} sub={`Em ${MES_LONGO[mMin]}`} tone={min < 0 ? "bad" : undefined} />
         <Stat label="Caixa mínimo desejado" value={brl(e.caixa_min)} sub={min < e.caixa_min ? `Abaixo em ${cx.filter((v) => v < e.caixa_min).length} ${cx.filter((v) => v < e.caixa_min).length === 1 ? "mês" : "meses"}` : "Respeitado o ano todo"} tone={min < e.caixa_min ? "bad" : undefined} />
@@ -535,30 +782,6 @@ function Caixa({ c, sel, setSel }: { c: Calc; sel: string; setSel: (s: string) =
                   </tr>
                 );
               })}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-      <Card flush title="Caixa no fim de cada mês, por empresa" sub="R$ mil · vermelho é negativo, laranja está abaixo do mínimo desejado">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[900px] border-separate border-spacing-0 text-[13px] tabular-nums">
-            <thead>
-              <tr className="text-[#86868b]">
-                <th className="sticky left-0 z-10 bg-white py-2 pl-5 pr-3 text-left font-medium sm:pl-6">Empresa</th>
-                <th className="px-2 py-2 text-right font-medium">1º jan</th>
-                {MESES.map((m) => <th key={m} className="px-2 py-2 text-right font-medium">{m}</th>)}
-              </tr>
-            </thead>
-            <tbody>
-              {lista.map((x) => (
-                <tr key={x.ent} className={cn("cursor-pointer hover:bg-[#fafafa]", x.ent === "grupo" && "font-semibold")} onClick={() => setSel(x.ent === "grupo" ? "grupo" : x.ent)}>
-                  <td className={cn("sticky left-0 z-10 border-t border-[#f0f0f2] bg-white py-2 pl-5 pr-3 sm:pl-6", sel === x.ent && "text-[#0071e3]")}>{NOMES[x.ent] ?? x.nome}</td>
-                  <td className="border-t border-[#f0f0f2] px-2 py-2 text-right text-[#86868b]">{mil(x.caixa_ini)}</td>
-                  {(x.der.caixa[cen] as number[]).map((v, i) => (
-                    <td key={i} className={cn("border-t border-[#f0f0f2] px-2 py-2 text-right", v < 0 ? "text-[#ff3b30]" : v < x.caixa_min ? "text-[#c93400]" : "")}>{mil(v)}</td>
-                  ))}
-                </tr>
-              ))}
             </tbody>
           </table>
         </div>
@@ -881,7 +1104,7 @@ function Ajustes({ c, docs }: { c: Calc; docs: Docs }) {
           </div>
         ) : (
           <ul className="-mx-2 grid gap-x-6 divide-y divide-[#f0f0f2] lg:grid-cols-2 lg:divide-y-0">
-            {docs.iniciativas.filter((x) => x.ent).map((x) => {
+            {docs.iniciativas.filter((x) => x.ent && !x.plano).map((x) => {
               const n = Math.max(0, Number(x.fim ?? 12) - Number(x.inicio ?? 1) + 1);
               const tr = x.tipo === "transferencia";
               return (

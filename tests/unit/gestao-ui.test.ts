@@ -23,6 +23,10 @@ it("tela da gestão renderiza todas as abas sem erro", async () => {
   await act(async () => root.render(React.createElement(GestaoApp, { base, docs, loadError: null } as any)));
   const click = async (txt: string) => { const b = [...div.querySelectorAll("button,[role=tab],tr,td")].find((x) => x.textContent?.trim() === txt) as HTMLElement; if (!b) throw new Error("sem " + txt); await act(async () => b.click()); };
   const out: string[] = [div.textContent!.slice(0, 900)];
+  await click("Montar plano sem dívida");
+  out.push(div.textContent!);
+  expect(div.textContent).toContain("O plano, mês a mês");
+  await click("Resultado");
   await click("DRE"); out.push(div.textContent!.slice(0, 1200));
   for (const m of ["Orçado", "Meta", "Realizado", "Real − orçado", "% receita"]) await click(m);
   const linha = [...div.querySelectorAll("tr")].find((t) => t.textContent?.startsWith("CMV")) as HTMLElement; await act(async () => linha.click());
@@ -36,5 +40,6 @@ it("tela da gestão renderiza todas as abas sem erro", async () => {
   await click("Ajustes"); out.push("AJ: " + div.textContent!.slice(0, 1500));
   console.error = oe;
   expect(out.join(" ")).toContain("Encontrei 2 contas");
+  if (process.env.UI_DUMP) (await import("node:fs")).writeFileSync(process.env.UI_DUMP, out.join("\n=====\n"));
   expect(errs.filter(e=>!e.includes("act(")).length).toBe(0);
 });

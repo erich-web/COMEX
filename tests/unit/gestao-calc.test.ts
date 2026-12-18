@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import base from "@/lib/gestao/plano_base.json";
-import { ALUGUEL_PROP, desviosFn, importarFn, modeloFn, semanasFn, somarFn, total, UNIDADES } from "@/lib/gestao/calc";
+import { ALUGUEL_PROP, desviosFn, importarFn, inicParaMovs, modeloFn, movsParaInic, planoSemDividaFn, ponteSaldo, semanasFn, somarFn, total, UNIDADES } from "@/lib/gestao/calc";
 
 const prem = [
   { id: "campos", nome: "Mercearia Campos", tipo: "rest", orc_receita: 32000000, meta_rec_pct: 8, imp_pp: 2, caixa_inicial: 0, dono_cmv: "Ana" },
@@ -81,5 +81,29 @@ describe("gestão 2027", () => {
 
   it("restaurantes reproduzem o orçamento anterior", () => {
     expect(UNIDADES).toHaveLength(7);
+  });
+});
+
+describe("planejador de caixa sem dívida", () => {
+  const P = [
+    ...prem.map((p) => ({ ...p, caixa_min: 0 })),
+    { id: "mamma", nome: "Mamma", tipo: "rest", orc_receita: 12000000, caixa_inicial: 0 },
+    { id: "bambam", nome: "Bam Bam", tipo: "rest", orc_receita: 6400000, caixa_inicial: 0 },
+  ];
+  it("ninguém fica abaixo do mínimo; o que falta vira ponte e é devolvido", () => {
+    const { movs } = planoSemDividaFn(base as never, P, [], [], "orc", "orc");
+    const ents = modeloFn(base as never, P, movsParaInic(movs), [], "orc");
+    for (const e of ents) expect(Math.min(...(e.der.caixa.orc as number[]))).toBeGreaterThan(-2);
+    expect(Object.keys(movs).length).toBeGreaterThan(0);
+    const g = somarFn(ents, "G", true);
+    expect(Math.round(total(g.cats.transf.orc)!)).toBe(Math.round(ponteSaldo(movs)[11]));
+  });
+  it("movimentos vão e voltam do formato salvo", () => {
+    const m = { campos_2: 500000, amauri_2: -500000, ponte_3: 200000, ponte_5: -200000 };
+    expect(inicParaMovs(movsParaInic(m))).toEqual(m);
+  });
+  it("contratado entra no orçado", () => {
+    const e = modeloFn(base as never, prem, [{ ent: "properties", tipo: "receita", valor_mes: 10000, inicio: 2, fim: 12, status: "Contratado" }], []);
+    expect(total(e.find((x) => x.ent === "properties")!.cats.inic.orc)).toBe(110000);
   });
 });
