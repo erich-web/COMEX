@@ -798,32 +798,64 @@ function Caixa({ c, sel, setSel }: { c: Calc; sel: string; setSel: (s: string) =
 const CASAS_METAS: [string, string][] = [["campos", "Mercearia Campos"], ["mamma", "Mamma Gorda"], ["bambam", "Bam Bam Café"], ["amauri", "Mercearia Amauri"], ["nami", "NAMI"], ["casa_amauri", "Eventos SP"], ["catering", "Eventos Campos"]];
 const SUB_CASA: Record<string, string> = { casa_amauri: "Casa Amauri e Quintal do Amauri", catering: "RPE Catering e Campos Hall" };
 
+/* ---------- Metas com dono em aberto para os sócios ---------- */
+const SOCIOS_DONOS: [string, string][] = [["", "Em aberto"], ["Luiz", "Luiz"], ["Felipe", "Felipe"], ["Bruno", "Bruno"], ["João", "João"]];
+// metas novas que ainda não têm valor: aparecem na lista até alguém salvar a iniciativa
+const METAS_ABERTAS: Row[] = [{ id: "delivery_sp", nome: "Receita com delivery em SP", ent: "amauri", tipo: "receita", valor_mes: 0, inicio: 1, fim: 12, status: "A definir", dono: "", obs: "Confirmar se o delivery já está dentro da receita da Mercearia Amauri, para não contar duas vezes" }];
+
+function EscolherDono({ valor, onChange, disabled }: { valor: string; onChange: (v: string) => void; disabled?: boolean }) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {SOCIOS_DONOS.map(([v, l]) => (
+        <button key={l} disabled={disabled} onClick={() => onChange(v)} className={cn("rounded-full px-3 py-1 text-[13px] transition", valor === v ? (v ? "bg-[#0071e3] text-white" : "bg-[#1d1d1f] text-white") : "bg-[#f5f5f7] text-[#6e6e73] hover:text-[#1d1d1f]")}>{l}</button>
+      ))}
+    </div>
+  );
+}
+
+function DonoDaCasa({ casa, docs }: { casa: string; docs: Docs }) {
+  const { save, pending } = useSave();
+  const p = docs.premissas.find((x) => x.id === casa);
+  if (!p) return null;
+  const set = (v: string) => { const d: Row = { ...p, dono: v }; delete d.id; save("premissas", casa, d); };
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div><div className="text-[15px] font-semibold">Dono das metas de {CASAS_METAS.find(([k]) => k === casa)?.[1]}</div><div className="text-[13px] text-[#86868b]">{p.dono ? `${p.dono} responde pela receita e pelo lucro.` : "Em aberto: um dos sócios pode assumir."}</div></div>
+        <EscolherDono valor={String(p.dono ?? "")} onChange={set} disabled={pending} />
+      </div>
+    </Card>
+  );
+}
+
 /* ---------- Receita de novos negócios ---------- */
 function NovosNegocios({ c, docs }: { c: Calc; docs: Docs }) {
-  const itens = docs.iniciativas
+  const { save, pending } = useSave();
+  const base = [...docs.iniciativas, ...METAS_ABERTAS.filter((m) => !docs.iniciativas.some((x) => x.id === m.id))];
+  const itens = base
     // a recuperação do processo é entrada única, não negócio novo
     .filter((x) => x.tipo === "receita" && !x.plano && x.id !== "processo_recuperacao")
     .map((x: Row) => {
       const ini = Math.max(1, Number(x.inicio) || 1), fim = Math.min(12, Number(x.fim) || 12);
-      return { id: String(x.id), nome: String(x.nome ?? ""), ent: String(x.ent ?? ""), status: String(x.status ?? ""), dono: String(x.dono ?? ""), ano: (Number(x.valor_mes) || 0) * Math.max(0, fim - ini + 1), ini, fim };
+      return { raw: x, id: String(x.id), nome: String(x.nome ?? ""), ent: String(x.ent ?? ""), status: String(x.status ?? ""), dono: String(x.dono ?? ""), ano: (Number(x.valor_mes) || 0) * Math.max(0, fim - ini + 1), ini, fim };
     })
     .sort((a, b) => b.ano - a.ano);
   const total = itens.reduce((a, x) => a + x.ano, 0);
   const contratado = itens.filter((x) => x.status === "Contratado").reduce((a, x) => a + x.ano, 0);
   void c;
   return (
-    <Card flush title="Receita de novos negócios" sub="Receitas fora das casas: aluguéis, luvas, patrocínios e negócios novos. Cada linha é uma meta com dono. Para mudar valor, mês ou dono, edite a iniciativa em Ajustes.">
+    <Card flush title="Receita de novos negócios" sub="Receitas fora das casas: aluguéis, luvas, patrocínios e negócios novos. Cada linha é uma meta, com dono em aberto para os sócios assumirem. Valor e mês se editam em Ajustes.">
       <div className="grid grid-cols-2 gap-4 px-5 pb-4 sm:px-6">
         <div><div className="text-[13px] text-[#86868b]">Meta no ano</div><div className="text-[24px] font-semibold tabular-nums">{brl(total)}</div></div>
         <div><div className="text-[13px] text-[#86868b]">Já contratado</div><div className="text-[24px] font-semibold tabular-nums text-[#248a3d]">{brl(contratado)}</div></div>
       </div>
       <ul className="divide-y divide-[#f0f0f2] border-t border-[#f0f0f2]">
         {itens.map((x) => (
-          <li key={x.id} className="grid grid-cols-[1fr_auto] items-center gap-3 px-5 py-3 sm:grid-cols-[1fr_150px_130px_120px] sm:px-6">
+          <li key={x.id} className="grid grid-cols-[1fr_auto] items-center gap-3 px-5 py-3 sm:grid-cols-[1fr_150px_130px] sm:px-6">
             <div className="min-w-0"><div className="truncate text-[15px] font-medium">{x.nome}</div><div className="text-[12px] text-[#86868b]">{NOMES[x.ent] ?? x.ent} · {x.ini === x.fim ? MES_LONGO[x.ini - 1] : `${MES_LONGO[x.ini - 1]} a ${MES_LONGO[x.fim - 1]}`}</div></div>
             <div className="text-right text-[15px] font-semibold tabular-nums">{x.ano ? brl(x.ano) : <span className="font-normal text-[#c93400]">valor a definir</span>}</div>
             <div className="hidden text-[13px] sm:block"><span className={cn("rounded-full px-2 py-0.5", x.status === "Contratado" ? "bg-[#e3f5e8] text-[#248a3d]" : "bg-[#f5f5f7] text-[#6e6e73]")}>{x.status || "A definir"}</span></div>
-            <div className={cn("hidden truncate text-[14px] sm:block", x.dono ? "font-medium" : "text-[#c93400]")}>{x.dono || "sem dono"}</div>
+            <div className="col-span-2 sm:col-span-4"><EscolherDono valor={x.dono} disabled={pending} onChange={(v) => { const d: Row = { ...x.raw, dono: v }; delete d.id; save("iniciativas", x.id, d); }} /></div>
           </li>
         ))}
       </ul>
@@ -836,6 +868,7 @@ function MatrizCasa({ c, docs, casa, setCasa }: { c: Calc; docs: Docs; casa: str
   const lideres = useMemo(() => lideresFn(docs.premissas), [docs.premissas]);
   const kpiReal = useMemo(() => docs.real_mes.filter((r) => r.tipo === "kpi"), [docs.real_mes]);
   const [comCorp, setComCorp] = useState(false);
+  const donoEv = String(docs.premissas.find((x) => x.id === casa)?.dono ?? "");
   const daCasa = lideres.filter((l) => l.time === "casa" && l.casas.includes(casa));
   const socios = lideres.filter((l) => l.time === "socio" && l.casas.includes(casa));
   const corp = comCorp ? lideres.filter((l) => l.time === "corp") : [];
@@ -851,6 +884,9 @@ function MatrizCasa({ c, docs, casa, setCasa }: { c: Calc; docs: Docs; casa: str
     <>
       <div className="flex flex-wrap items-center gap-3">
         <Segmented value={casa} onChange={setCasa} options={opcoes} />
+      </div>
+      {SUB_CASA[casa] ? <DonoDaCasa casa={casa} docs={docs} /> : null}
+      <div className="flex flex-wrap items-center gap-3">
         <label className="inline-flex items-center gap-2 text-[14px] text-[#6e6e73]"><input type="checkbox" checked={comCorp} onChange={(e) => setComCorp(e.target.checked)} className="size-4 accent-[#0071e3]" /> Mostrar o corporativo</label>
       </div>
       <Card flush title={`Quem responde por cada meta · ${CASAS_METAS.find(([k]) => k === casa)?.[1] ?? NOMES[casa]}`} sub={`${SUB_CASA[casa] ? SUB_CASA[casa] + ". " : ""}Cada coluna é uma pessoa e soma 100. Quanto mais forte o azul, maior o peso daquela meta na nota dela. Na direita, o dono principal de cada meta.`}>
@@ -891,7 +927,7 @@ function MatrizCasa({ c, docs, casa, setCasa }: { c: Calc; docs: Docs; casa: str
                         </td>
                       );
                     })}
-                    <td className="border-t border-[#f0f0f2] py-2 pl-3 pr-5 text-[14px] font-medium sm:pr-6">{donos.join(", ")}</td>
+                    <td className={cn("border-t border-[#f0f0f2] py-2 pl-3 pr-5 text-[14px] font-medium sm:pr-6", SUB_CASA[casa] && !donoEv && "text-[#c93400]")}>{SUB_CASA[casa] ? donoEv || "em aberto" : donos.join(", ")}</td>
                   </tr>
                 );
               })}
