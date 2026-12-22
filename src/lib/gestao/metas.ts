@@ -32,6 +32,14 @@ export const KPIS: KpiDef[] = [
 ];
 export const KPI: Record<string, KpiDef> = Object.fromEntries(KPIS.map((k) => [k.k, k]));
 
+/** Lista de metas e pesos guardada no ajuste do líder (premissas lider_<id>.kpis), no formato "fat:30,lucro:20". */
+export const kpisParaTexto = (ks: [string, number][]) => ks.map(([k, p]) => `${k}:${p}`).join(",");
+export function textoParaKpis(t: unknown): [string, number][] | null {
+  if (typeof t !== "string" || !t) return null;
+  const r = t.split(",").map((x) => x.split(":")).filter(([k, p]) => KPI[k] && Number.isFinite(Number(p))).map(([k, p]) => [k, Number(p)] as [string, number]);
+  return r.length ? r : null;
+}
+
 export type Lider = { id: string; nome: string; papel: string; time: "casa" | "corp" | "socio"; casas: string[]; cota: number; kpis: [string, number][]; diferido?: number };
 
 const CAMPOS_REGIAO = ["campos", "mamma", "bambam", "catering"];
@@ -109,7 +117,8 @@ export function lideresFn(prem: R[]): (Lider & { salario: number })[] {
     if (l.id === "bruno") x = { ...x, ...opc.bruno } as Lider;
     const o = P[`lider_${l.id}`];
     if (o) {
-      x = { ...x, cota: typeof o.cota === "number" ? o.cota : x.cota, kpis: x.kpis.map(([k, p]) => [k, typeof o[`peso_${k}`] === "number" ? o[`peso_${k}`] : p] as [string, number]) };
+      const lista = textoParaKpis(o.kpis) ?? x.kpis;
+      x = { ...x, cota: typeof o.cota === "number" ? o.cota : x.cota, kpis: lista.map(([k, p]) => [k, typeof o[`peso_${k}`] === "number" ? o[`peso_${k}`] : p] as [string, number]) };
     }
     return { ...x, salario: Number(o?.salario ?? 0) || 0 };
   });

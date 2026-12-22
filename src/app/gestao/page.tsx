@@ -12,6 +12,7 @@ export default async function GestaoPage() {
   const { data, error } = await supabase.from("gestao_docs").select("colecao, id, data");
   const docs: Docs = { premissas: [], iniciativas: [], real_mes: [], real_sem: [] };
   for (const r of data ?? []) {
+    if (r.id.startsWith("poker_")) continue; // planning poker: sessões e votos, lidos à parte
     const k = r.colecao as keyof Docs;
     if (docs[k] && r.data && typeof r.data === "object" && !Array.isArray(r.data)) docs[k].push({ ...(r.data as Record<string, unknown>), id: r.id });
   }

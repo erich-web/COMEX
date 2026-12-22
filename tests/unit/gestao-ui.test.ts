@@ -4,7 +4,23 @@ import { it, vi, expect } from "vitest";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { act } from "react";
-vi.mock("@/actions/gestao", () => ({ saveGestaoDoc: vi.fn(async () => ({ ok: true })), deleteGestaoDoc: vi.fn(async () => ({ ok: true })) }));
+const lotes: any[] = [];
+vi.mock("@/actions/gestao", () => ({ saveGestaoDoc: vi.fn(async () => ({ ok: true })), deleteGestaoDoc: vi.fn(async () => ({ ok: true })), saveGestaoBatch: vi.fn(async (b: any) => { lotes.push(b); return { ok: true }; }) }));
+const pk: any = { s: null, votos: {} };
+vi.mock("@/actions/poker", async () => {
+  const P = await import("@/lib/gestao/poker");
+  const M = await import("@/lib/gestao/metas");
+  return {
+    pokerCriar: vi.fn(async (casa: string) => { pk.s = P.novaSessao("abc234", casa, M.lideresFn([])); return { ok: true, data: { codigo: "abc234" } }; }),
+    pokerSalvar: vi.fn(async (n: any) => { pk.s = n; return { ok: true }; }),
+    // dois participantes votam sempre no item atual
+    pokerPainel: vi.fn(async () => {
+      const ch = P.chaveVoto(pk.s), it = P.itemAtual(pk.s);
+      if (it) { pk.votos.a = { ...pk.votos.a, [ch]: it.etapa === "dono" ? pk.s.cands[0] : "20" }; pk.votos.b = { ...pk.votos.b, [ch]: it.etapa === "dono" ? pk.s.cands.slice(0, 2).join(",") : "40" }; }
+      return { ok: true, data: { sessao: pk.s, participantes: [{ pid: "a", nome: "Ana", votos: pk.votos.a ?? {} }, { pid: "b", nome: "Beto", votos: pk.votos.b ?? {} }] } };
+    }),
+  };
+});
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }) }));
 vi.mock("next/link", () => ({ default: (p: any) => React.createElement("a", p) }));
 vi.mock("@/components/ui/toast", () => ({ toast: Object.assign(() => {}, { error: () => {} }) }));
@@ -38,6 +54,24 @@ it("tela da gestão renderiza todas as abas sem erro", async () => {
   await click("Simulador de bônus"); out.push("SIM: " + div.textContent!);
   await click("Meio caminho"); out.push("SIM MEIO: " + div.textContent!);
   await click("No orçado"); expect(div.textContent).toContain("ninguém recebe bônus");
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  const tick = async () => { await act(async () => { vi.advanceTimersByTime(1600); }); await act(async () => {}); };
+  await click("Planning poker"); out.push("POKER: " + div.textContent!.slice(0, 2500));
+  await click("Começar dinâmica"); await act(async () => {}); await act(async () => {});
+  out.push("POKER SALA: " + div.textContent!.slice(0, 2500));
+  for (let n = 0; n < 80 && !div.textContent!.includes("Resultado da dinâmica"); n++) {
+    await tick();
+    const rev = [...div.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Revelar votos")) as HTMLButtonElement;
+    await act(async () => rev.click());
+    if (n === 0 || n === 30) out.push("POKER REVELADO " + n + ": " + div.textContent!.slice(0, 2500));
+    const seg = [...div.querySelectorAll("button")].find((b) => ["Confirmar e seguir", "Ir para a rodada 2", "Ver resultado"].includes(b.textContent!.trim())) as HTMLButtonElement;
+    await act(async () => seg.click());
+  }
+  out.push("POKER FIM: " + div.textContent!.slice(0, 4000));
+  await click("Levar para o mapa de metas");
+  expect(lotes.at(-1).upserts[0]).toMatchObject({ id: "lider_michel" }); expect(lotes.at(-1).upserts[0].data.kpis.split(",").reduce((a: number, x: string) => a + Number(x.split(":")[1]), 0)).toBe(100);
+  out.push("LOTE: " + JSON.stringify(lotes.at(-1)));
+  vi.useRealTimers();
   await click("Por líder"); out.push("METAS: " + div.textContent!);
   const nome = [...div.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Michel")) as HTMLElement; await act(async () => nome.click());
   out.push("DET: " + div.textContent!.slice(0, 4000));

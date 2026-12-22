@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-import { Fragment, useMemo, useState, useTransition } from "react";
+import { Fragment, useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronDown, ChevronLeft, ChevronRight, Plus, Trash2 } from "lucide-react";
@@ -10,7 +10,9 @@ import { toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import metasBi from "@/lib/gestao/metas_bi.json";
 import { Apresentacao } from "./apresentacao";
-import { KPI, KPIS, OPCOES_CAMPOS, POOL_CASA, POOL_CORP, POOL_SOCIO, TETO_SALARIOS, kpiValor, lideresFn, notasFn, simularFn, type Lider, type Nota } from "@/lib/gestao/metas";
+import { pokerCriar, pokerPainel, pokerSalvar } from "@/actions/poker";
+import { CARTAS_PESO, chavePeso as pokerChavePeso, itemAtual as pokerItem, itensFn as pokerItens, nomeDe as pokerNomeDe, nomeKpi as pokerNomeKpi, papelDe as pokerPapelDe, resultadoFn as pokerResultado, resumoDono as pokerResumoDono, resumoPeso as pokerResumoPeso, votosAtuais as pokerVotos, type Participante as PokerParticipante, type Sessao as PokerSessao } from "@/lib/gestao/poker";
+import { KPI, KPIS, OPCOES_CAMPOS, POOL_CASA, POOL_CORP, POOL_SOCIO, TETO_SALARIOS, kpiValor, kpisParaTexto, lideresFn, notasFn, simularFn, type Lider, type Nota } from "@/lib/gestao/metas";
 import {
   BONUS_PCT, CAT_NOME, CATS, CUSTO, DRE, MESES, UNIDADES, bonusFn, desviosFn, importarFn, inicParaMovs, iso, modeloFn, mondayOf, movsParaInic, pedeComentario,
   planoSemDividaFn, ponteSaldo, semanasFn, serie, somarFn, statusFn, total, ultimoFechado, type Cen, type Empresa, type Lacuna, type Movs,
@@ -963,6 +965,211 @@ function Simulador({ c, docs, casa, setCasa }: { c: Calc; docs: Docs; casa: stri
   );
 }
 
+/* ---------- Planning poker ---------- */
+function Poker({ c, docs }: { c: Calc; docs: Docs }) {
+  const lideres = useMemo(() => lideresFn(docs.premissas), [docs.premissas]);
+  const kpiReal = useMemo(() => docs.real_mes.filter((r) => r.tipo === "kpi"), [docs.real_mes]);
+  const { saveBatch, pending } = useSave();
+  const [codigo, setCodigo] = useState<string | null>(() => (typeof window === "undefined" ? null : localStorage.getItem("poker_codigo")));
+  const [casa, setCasa] = useState("campos");
+  const [s, setS] = useState<PokerSessao | null>(null);
+  const [ps, setPs] = useState<PokerParticipante[]>([]);
+  const [erro, setErro] = useState<string | null>(null);
+  const [ocupado, start] = useTransition();
+  const [origem] = useState(() => (typeof window === "undefined" ? "" : window.location.origin));
+
+  useEffect(() => {
+    if (!codigo) return;
+    let vivo = true;
+    const tick = async () => {
+      const r = await pokerPainel(codigo);
+      if (!vivo) return;
+      if (r.ok && r.data) { setS(r.data.sessao); setPs(r.data.participantes); setErro(null); } else if (!r.ok) setErro(r.error);
+    };
+    tick();
+    const t = setInterval(tick, 1500);
+    return () => { vivo = false; clearInterval(t); };
+  }, [codigo]);
+
+  const salvar = (n: PokerSessao) => { setS(n); start(async () => { const r = await pokerSalvar(n); if (!r.ok) setErro(r.error); }); };
+  const criar = () => start(async () => {
+    const r = await pokerCriar(casa);
+    if (r.ok && r.data) { localStorage.setItem("poker_codigo", r.data.codigo); setS(null); setPs([]); setCodigo(r.data.codigo); } else if (!r.ok) setErro(r.error);
+  });
+  const sair = () => { localStorage.removeItem("poker_codigo"); setCodigo(null); setS(null); };
+
+  if (!codigo || !s) {
+    return (
+      <Card title="Planning poker das metas" sub="Uma dinâmica com o time para decidir, meta por meta, quem é o dono e quanto ela pesa no bônus de cada um.">
+        <ol className="grid gap-3 text-[15px] sm:grid-cols-3">
+          {[["Abra aqui e projete", "Cada pessoa entra pelo celular com o link e o código. Não precisa de login e o celular não mostra caixa nem bônus."], ["Rodada 1: quem é o dono?", "Para cada meta, cada um marca quem deve responder por ela. Os votos ficam escondidos até você revelar."], ["Rodada 2: quanto pesa?", "Para cada dono, cada um joga uma carta de 0 a 50. Quem votou nas pontas explica, e o grupo vota de novo se precisar."]].map(([t, d], i) => (
+            <li key={t} className="rounded-[16px] bg-[#f5f5f7] p-4"><div className="text-[13px] font-semibold text-[#0071e3]">Passo {i + 1}</div><div className="mt-1 font-semibold">{t}</div><div className="mt-1 text-[14px] text-[#6e6e73]">{d}</div></li>
+          ))}
+        </ol>
+        <p className="mt-4 text-[14px] text-[#6e6e73]">No fim, os pesos votados viram 100 por pessoa e você leva o resultado para o mapa de metas com um clique. A dinâmica começa com os donos e pesos de hoje.</p>
+        <div className="mt-5 flex flex-wrap items-center gap-3">
+          <Segmented value={casa} onChange={setCasa} options={CASAS_METAS} />
+          <button onClick={criar} disabled={ocupado} className="h-10 rounded-full bg-[#0071e3] px-5 text-[15px] font-medium text-white disabled:opacity-50">{ocupado ? "Abrindo…" : "Começar dinâmica"}</button>
+        </div>
+        {codigo && !s && !erro ? <p className="mt-3 text-[14px] text-[#86868b]">Carregando a dinâmica {codigo.toUpperCase()}…</p> : null}
+        {erro ? <p className="mt-3 text-[14px] text-[#d70015]">{erro} {codigo ? <button className="text-[#0071e3]" onClick={sair}>Começar outra</button> : null}</p> : null}
+      </Card>
+    );
+  }
+
+  const itens = pokerItens(s);
+  const it = pokerItem(s);
+  const votos = pokerVotos(s, ps);
+  const link = `${origem}/poker/${s.codigo}`;
+  const votou = new Set(votos.map((v) => v.pid));
+  const ultimo = s.idx >= itens.length - 1;
+  const proximo = (n: PokerSessao) => {
+    if (!ultimo) return salvar({ ...n, idx: n.idx + 1, rodada: 1, revelado: false });
+    if (n.etapa === "dono") return salvar({ ...n, etapa: "peso", idx: 0, rodada: 1, revelado: false });
+    return salvar({ ...n, etapa: "fim", idx: 0, revelado: false });
+  };
+  const rd = it?.etapa === "dono" ? pokerResumoDono(s, votos) : null;
+  const rp = it?.etapa === "peso" ? pokerResumoPeso(votos) : null;
+  const donosAtuais = it ? s.donos[it.k] ?? [] : [];
+  const chPeso = it?.etapa === "peso" ? pokerChavePeso(it.k, it.pessoa) : "";
+  const pesoAtual = chPeso ? s.pesos[chPeso] : undefined;
+  const v = it ? kpiValor(it.k, [s.casa], c.views, metasBi, kpiReal) : null;
+  const res = s.etapa === "fim" ? pokerResultado(s, lideres) : [];
+
+  const aplicar = () => {
+    const ups = res.filter((r) => r.novos.length).map((r) => {
+      const ex: Row = { ...(docs.premissas.find((p) => p.id === `lider_${r.id}`) ?? {}) };
+      for (const k of Object.keys(ex)) if (k.startsWith("peso_") || k === "id") delete ex[k];
+      return { colecao: "premissas", id: `lider_${r.id}`, data: { ...ex, tipo: "lider", kpis: kpisParaTexto(r.novos) } };
+    });
+    saveBatch(ups, [], () => salvar({ ...s, aplicado: true }));
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <Card>
+          {it ? (
+            <>
+              <div className="flex items-center justify-between text-[13px]">
+                <span className="font-semibold uppercase tracking-[0.06em] text-[#0071e3]">{it.etapa === "dono" ? "Rodada 1 · Quem é o dono?" : "Rodada 2 · Quanto pesa?"}</span>
+                <span className="text-[#86868b]">{s.idx + 1} de {itens.length}{s.rodada > 1 ? ` · votação ${s.rodada}` : ""}</span>
+              </div>
+              <h2 className="mt-2 text-[40px] font-semibold leading-tight tracking-[-0.03em]">{pokerNomeKpi(it.k)}</h2>
+              <p className="mt-1 text-[19px] text-[#6e6e73]">
+                {it.etapa === "dono" ? "Quem deve responder por esta meta?" : <>Quanto pesa no bônus de <b className="text-[#1d1d1f]">{pokerNomeDe(it.pessoa)}</b>?</>}
+                {v && v.meta != null ? <span className="ml-2 text-[15px]">Piso {fmtKpi(it.k, v.piso)} · meta {fmtKpi(it.k, v.meta)}</span> : null}
+              </p>
+              {it.etapa === "dono" ? <p className="mt-1 text-[14px] text-[#86868b]">Hoje: {donosAtuais.map(pokerNomeDe).join(", ") || "ninguém"}</p> : null}
+
+              {!s.revelado ? (
+                <div className="mt-8 flex flex-wrap gap-3">
+                  {ps.length === 0 ? <p className="text-[15px] text-[#86868b]">Esperando o time entrar pelo link.</p> : ps.map((p) => (
+                    <div key={p.pid} className={cn("flex h-[88px] w-[66px] items-center justify-center rounded-[12px] text-[24px] transition", votou.has(p.pid) ? "bg-[#0071e3] text-white" : "border-2 border-dashed border-[#d2d2d7] text-[#d2d2d7]")} title={p.nome}>
+                      {votou.has(p.pid) ? "✓" : "?"}
+                    </div>
+                  ))}
+                </div>
+              ) : rd ? (
+                <div className="mt-6 space-y-2">
+                  <p className="text-[14px] text-[#86868b]">Marquei quem teve metade dos votos ou mais. Toque nos nomes para ajustar. {rd.consenso ? "Todos votaram igual." : "Houve divergência: vale ouvir quem votou diferente."}</p>
+                  {rd.linhas.map((l) => {
+                    const on = donosAtuais.includes(l.id);
+                    return (
+                      <button key={l.id} onClick={() => salvar({ ...s, donos: { ...s.donos, [it.k]: on ? donosAtuais.filter((x) => x !== l.id) : [...donosAtuais, l.id] } })}
+                        className={cn("grid w-full grid-cols-[150px_1fr_40px] items-center gap-3 rounded-[14px] px-3 py-2 text-left", on ? "bg-[#e8f2fd] ring-2 ring-[#0071e3]" : "bg-[#f5f5f7]")}>
+                        <span><span className="text-[16px] font-semibold">{l.nome}</span><span className="block text-[12px] text-[#86868b]">{pokerPapelDe(l.id)}</span></span>
+                        <span className="min-w-0"><span className="block h-2 rounded-full bg-[#0071e3]" style={{ width: `${Math.max(2, l.pct * 100)}%`, opacity: l.quem.length ? 1 : 0.15 }} /><span className="mt-1 block truncate text-[12px] text-[#86868b]">{l.quem.join(", ")}</span></span>
+                        <span className="text-right text-[18px] font-semibold tabular-nums">{l.quem.length}</span>
+                      </button>
+                    );
+                  })}
+                  {rd.nenhum.length ? <p className="text-[14px] text-[#86868b]">Ninguém desta casa: {rd.nenhum.join(", ")}</p> : null}
+                </div>
+              ) : rp ? (
+                <div className="mt-6">
+                  <div className="flex flex-wrap gap-3">
+                    {rp.vs.map((x) => (
+                      <div key={x.nome} className={cn("flex h-[96px] w-[72px] flex-col items-center justify-center rounded-[12px]", rp.divergente && (x.v === rp.min || x.v === rp.max) ? "bg-[#fff4e5] ring-2 ring-[#ff9500]" : "bg-[#f5f5f7]")}>
+                        <span className="text-[28px] font-semibold tabular-nums">{x.v}</span><span className="max-w-full truncate px-1 text-[12px] text-[#86868b]">{x.nome}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="mt-3 text-[15px] text-[#6e6e73]">{rp.consenso ? "Consenso." : rp.divergente ? `Divergência de ${rp.min} a ${rp.max}: quem votou nas pontas explica o porquê.` : "Votos próximos."} Meio do grupo: <b className="text-[#1d1d1f]">{rp.mediana ?? "—"}</b></p>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <span className="text-[14px] text-[#86868b]">Peso decidido:</span>
+                    {CARTAS_PESO.map((n) => {
+                      const atual = pesoAtual ?? rp.mediana;
+                      return <button key={n} onClick={() => salvar({ ...s, pesos: { ...s.pesos, [chPeso]: n } })} className={cn("h-9 min-w-9 rounded-full px-3 text-[15px] tabular-nums", atual === n ? "bg-[#0071e3] text-white" : "bg-[#f5f5f7]")}>{n}</button>;
+                    })}
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="mt-8 flex flex-wrap gap-2">
+                {!s.revelado ? (
+                  <button disabled={!votos.length || ocupado} onClick={() => salvar(it.etapa === "dono" && rd?.sugeridos.length ? { ...s, revelado: true, donos: { ...s.donos, [it.k]: rd.sugeridos } } : { ...s, revelado: true })} className="h-11 rounded-full bg-[#0071e3] px-6 text-[16px] font-medium text-white disabled:opacity-40">Revelar votos ({votos.length})</button>
+                ) : (
+                  <>
+                    <button disabled={ocupado} onClick={() => {
+                      if (it.etapa === "dono") return proximo({ ...s, donos: { ...s.donos, [it.k]: donosAtuais } });
+                      const ch = pokerChavePeso(it.k, it.pessoa);
+                      proximo({ ...s, pesos: { ...s.pesos, [ch]: s.pesos[ch] ?? rp?.mediana ?? 0 } });
+                    }} className="h-11 rounded-full bg-[#0071e3] px-6 text-[16px] font-medium text-white disabled:opacity-40">{ultimo ? (s.etapa === "dono" ? "Ir para a rodada 2" : "Ver resultado") : "Confirmar e seguir"}</button>
+                    <button disabled={ocupado} onClick={() => salvar({ ...s, revelado: false, rodada: s.rodada + 1 })} className="h-11 rounded-full bg-[#f5f5f7] px-5 text-[16px]">Votar de novo</button>
+                  </>
+                )}
+                {s.idx > 0 ? <button disabled={ocupado} onClick={() => salvar({ ...s, idx: s.idx - 1, rodada: s.rodada + 1, revelado: false })} className="h-11 rounded-full px-4 text-[15px] text-[#0071e3]">Voltar</button> : null}
+                {!s.revelado ? <button disabled={ocupado} onClick={() => proximo(s)} className="h-11 rounded-full px-4 text-[15px] text-[#86868b]">Pular</button> : null}
+              </div>
+            </>
+          ) : (
+            <>
+              <h2 className="text-[28px] font-semibold tracking-[-0.02em]">Resultado da dinâmica · {NOMES[s.casa]}</h2>
+              <p className="mt-1 text-[15px] text-[#6e6e73]">Os pesos votados viraram 100 por pessoa, em múltiplos de 5. Confira antes de levar para o mapa.</p>
+              <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                {res.map((r) => (
+                  <div key={r.id} className="rounded-[16px] bg-[#f5f5f7] p-4">
+                    <div className="flex items-baseline justify-between"><span className="text-[17px] font-semibold">{r.nome}</span><span className="text-[12px] text-[#86868b]">{r.papel}</span></div>
+                    {r.semDono ? <p className="mt-2 text-[14px] text-[#c93400]">Não ficou dona de nenhuma meta desta casa. Os pesos atuais continuam.</p> : (
+                      <ul className="mt-2 space-y-1 text-[14px]">
+                        {r.novos.map(([k, p]) => {
+                          const antes = r.atuais.find(([x]) => x === k)?.[1] ?? 0;
+                          return <li key={k} className="flex justify-between gap-2"><span className="truncate">{pokerNomeKpi(k)}</span><span className="tabular-nums"><span className="text-[#86868b]">{antes ? `${antes} → ` : "novo · "}</span><b>{p}</b></span></li>;
+                        })}
+                        {r.atuais.filter(([k]) => !r.novos.some(([x]) => x === k)).map(([k, p]) => <li key={k} className="flex justify-between gap-2 text-[#86868b] line-through"><span className="truncate">{pokerNomeKpi(k)}</span><span>{p}</span></li>)}
+                      </ul>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <div className="mt-6 flex flex-wrap gap-2">
+                <button disabled={pending || s.aplicado} onClick={aplicar} className="h-11 rounded-full bg-[#0071e3] px-6 text-[16px] font-medium text-white disabled:opacity-40">{s.aplicado ? "Levado para o mapa" : pending ? "Salvando…" : "Levar para o mapa de metas"}</button>
+                <button onClick={() => salvar({ ...s, etapa: "peso", idx: 0, rodada: s.rodada + 1, revelado: false })} className="h-11 rounded-full bg-[#f5f5f7] px-5 text-[16px]">Rever os pesos</button>
+              </div>
+            </>
+          )}
+        </Card>
+        <Card title="Entrem pelo celular">
+          <div className="text-[13px] text-[#86868b]">Código</div>
+          <div className="text-[44px] font-semibold tracking-[0.12em]">{s.codigo.toUpperCase()}</div>
+          <div className="mt-1 break-all text-[14px] text-[#0071e3]">{link}</div>
+          <button onClick={() => navigator.clipboard?.writeText(link)} className="mt-2 text-[14px] text-[#0071e3]">Copiar link</button>
+          <div className="mt-5 text-[13px] text-[#86868b]">Na sala ({ps.length})</div>
+          <ul className="mt-1 space-y-1 text-[15px]">
+            {ps.map((p) => <li key={p.pid} className="flex items-center justify-between"><span>{p.nome}</span>{it && !s.revelado ? <span className={votou.has(p.pid) ? "text-[#248a3d]" : "text-[#d2d2d7]"}>{votou.has(p.pid) ? "votou" : "…"}</span> : null}</li>)}
+          </ul>
+          <div className="mt-6 flex flex-col items-start gap-1 border-t border-[#f0f0f2] pt-4 text-[14px]">
+            <button onClick={() => salvar({ ...s, ativa: false })} className="text-[#d70015]">Encerrar dinâmica</button>
+            <button onClick={sair} className="text-[#0071e3]">Começar outra</button>
+          </div>
+          {erro ? <p className="mt-3 text-[14px] text-[#d70015]">{erro}</p> : null}
+        </Card>
+      </div>
+    </div>
+  );
+}
+
 /* ---------- Metas e bônus ---------- */
 const fmtKpi = (k: string, v: number | null) => {
   const d = KPI[k];
@@ -988,7 +1195,7 @@ function Barra({ v }: { v: number | null }) {
 function Metas({ c, docs }: { c: Calc; docs: Docs }) {
   const { pending, save } = useSave();
   const [time, setTime] = useState<"casa" | "corp" | "socio">("casa");
-  const [vista, setVista] = useState<"casas" | "sim" | "lideres">("casas");
+  const [vista, setVista] = useState<"casas" | "sim" | "poker" | "lideres">("casas");
   const [casaSel, setCasaSel] = useState("campos");
   const [aberto, setAberto] = useState<string | null>(null);
   const [apresentar, setApresentar] = useState(false);
@@ -1045,8 +1252,9 @@ function Metas({ c, docs }: { c: Calc; docs: Docs }) {
       </section>
 
       <div className="flex justify-center">
-        <Segmented value={vista} onChange={setVista} options={[["casas", "Por restaurante"], ["sim", "Simulador de bônus"], ["lideres", "Por líder"]]} />
+        <Segmented value={vista} onChange={setVista} options={[["casas", "Por restaurante"], ["sim", "Simulador de bônus"], ["poker", "Planning poker"], ["lideres", "Por líder"]]} />
       </div>
+      {vista === "poker" ? <Poker c={c} docs={docs} /> : null}
       {vista === "casas" ? <MatrizCasa c={c} docs={docs} casa={casaSel} setCasa={setCasaSel} /> : null}
       {vista === "sim" ? <Simulador c={c} docs={docs} casa={casaSel} setCasa={setCasaSel} /> : null}
       {vista === "lideres" ? (
@@ -1112,8 +1320,6 @@ function Metas({ c, docs }: { c: Calc; docs: Docs }) {
         </Card>
       ) : null}
 
-      </>
-      ) : null}
 
       <Card title="Lançar indicadores do mês" sub="Risposta, NPS, nutricionista, estoque, ficha técnica, pessoas e Campos Hall. Financeiro vem sozinho do DRE.">
         <div className="mb-4 flex flex-wrap gap-3">
@@ -1148,6 +1354,8 @@ function Metas({ c, docs }: { c: Calc; docs: Docs }) {
           Salvar {MES_LONGO[mes - 1]}
         </button>
       </Card>
+      </>
+      ) : null}
       {apresentar ? <Apresentacao notas={notas} views={c.views} onClose={() => setApresentar(false)} /> : null}
       <p className="px-1 text-[13px] text-[#86868b]">Metas não financeiras: mapa do BI de 18/12. Metas financeiras: as do painel, com o orçado como piso e a meta como alvo. Meta sem realizado lançado fica fora da nota até ser lançada.</p>
     </>
