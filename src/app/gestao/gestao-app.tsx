@@ -795,7 +795,41 @@ function Caixa({ c, sel, setSel }: { c: Calc; sel: string; setSel: (s: string) =
 }
 
 /* ---------- Metas por restaurante ---------- */
-const CASAS_METAS: [string, string][] = [["campos", "Mercearia Campos"], ["mamma", "Mamma Gorda"], ["bambam", "Bam Bam Café"], ["amauri", "Mercearia Amauri"], ["nami", "NAMI"]];
+const CASAS_METAS: [string, string][] = [["campos", "Mercearia Campos"], ["mamma", "Mamma Gorda"], ["bambam", "Bam Bam Café"], ["amauri", "Mercearia Amauri"], ["nami", "NAMI"], ["casa_amauri", "Eventos SP"], ["catering", "Eventos Campos"]];
+const SUB_CASA: Record<string, string> = { casa_amauri: "Casa Amauri e Quintal do Amauri", catering: "RPE Catering e Campos Hall" };
+
+/* ---------- Receita de novos negócios ---------- */
+function NovosNegocios({ c, docs }: { c: Calc; docs: Docs }) {
+  const itens = docs.iniciativas
+    // a recuperação do processo é entrada única, não negócio novo
+    .filter((x) => x.tipo === "receita" && !x.plano && x.id !== "processo_recuperacao")
+    .map((x: Row) => {
+      const ini = Math.max(1, Number(x.inicio) || 1), fim = Math.min(12, Number(x.fim) || 12);
+      return { id: String(x.id), nome: String(x.nome ?? ""), ent: String(x.ent ?? ""), status: String(x.status ?? ""), dono: String(x.dono ?? ""), ano: (Number(x.valor_mes) || 0) * Math.max(0, fim - ini + 1), ini, fim };
+    })
+    .sort((a, b) => b.ano - a.ano);
+  const total = itens.reduce((a, x) => a + x.ano, 0);
+  const contratado = itens.filter((x) => x.status === "Contratado").reduce((a, x) => a + x.ano, 0);
+  void c;
+  return (
+    <Card flush title="Receita de novos negócios" sub="Receitas fora das casas: aluguéis, luvas, patrocínios e negócios novos. Cada linha é uma meta com dono. Para mudar valor, mês ou dono, edite a iniciativa em Ajustes.">
+      <div className="grid grid-cols-2 gap-4 px-5 pb-4 sm:px-6">
+        <div><div className="text-[13px] text-[#86868b]">Meta no ano</div><div className="text-[24px] font-semibold tabular-nums">{brl(total)}</div></div>
+        <div><div className="text-[13px] text-[#86868b]">Já contratado</div><div className="text-[24px] font-semibold tabular-nums text-[#248a3d]">{brl(contratado)}</div></div>
+      </div>
+      <ul className="divide-y divide-[#f0f0f2] border-t border-[#f0f0f2]">
+        {itens.map((x) => (
+          <li key={x.id} className="grid grid-cols-[1fr_auto] items-center gap-3 px-5 py-3 sm:grid-cols-[1fr_150px_130px_120px] sm:px-6">
+            <div className="min-w-0"><div className="truncate text-[15px] font-medium">{x.nome}</div><div className="text-[12px] text-[#86868b]">{NOMES[x.ent] ?? x.ent} · {x.ini === x.fim ? MES_LONGO[x.ini - 1] : `${MES_LONGO[x.ini - 1]} a ${MES_LONGO[x.fim - 1]}`}</div></div>
+            <div className="text-right text-[15px] font-semibold tabular-nums">{x.ano ? brl(x.ano) : <span className="font-normal text-[#c93400]">valor a definir</span>}</div>
+            <div className="hidden text-[13px] sm:block"><span className={cn("rounded-full px-2 py-0.5", x.status === "Contratado" ? "bg-[#e3f5e8] text-[#248a3d]" : "bg-[#f5f5f7] text-[#6e6e73]")}>{x.status || "A definir"}</span></div>
+            <div className={cn("hidden truncate text-[14px] sm:block", x.dono ? "font-medium" : "text-[#c93400]")}>{x.dono || "sem dono"}</div>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
 const ORDEM_KPI = KPIS.map((k) => k.k);
 
 function MatrizCasa({ c, docs, casa, setCasa }: { c: Calc; docs: Docs; casa: string; setCasa: (v: string) => void }) {
@@ -811,13 +845,15 @@ function MatrizCasa({ c, docs, casa, setCasa }: { c: Calc; docs: Docs; casa: str
   const vals = Object.fromEntries(kpis.map((k) => [k, kpiValor(k, [casa], c.views, metasBi, kpiReal)]));
   const cor = (p: number) => (p === 0 ? "" : p >= 30 ? "bg-[#0071e3] text-white" : p >= 15 ? "bg-[#7ab8f5] text-white" : "bg-[#dcebfc] text-[#0b4f9c]");
   const grupoNome = (l: Lider) => (l.time === "socio" ? "Sócio" : l.time === "corp" ? "Corporativo" : l.papel);
+  const opcoes: [string, string][] = [...CASAS_METAS, ["novos", "Novos negócios"]];
+  if (casa === "novos") return (<><div className="flex flex-wrap items-center gap-3"><Segmented value={casa} onChange={setCasa} options={opcoes} /></div><NovosNegocios c={c} docs={docs} /></>);
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
-        <Segmented value={casa} onChange={setCasa} options={CASAS_METAS} />
+        <Segmented value={casa} onChange={setCasa} options={opcoes} />
         <label className="inline-flex items-center gap-2 text-[14px] text-[#6e6e73]"><input type="checkbox" checked={comCorp} onChange={(e) => setComCorp(e.target.checked)} className="size-4 accent-[#0071e3]" /> Mostrar o corporativo</label>
       </div>
-      <Card flush title={`Quem responde por cada meta · ${NOMES[casa]}`} sub="Cada coluna é uma pessoa e soma 100. Quanto mais forte o azul, maior o peso daquela meta na nota dela. Na direita, o dono principal de cada meta.">
+      <Card flush title={`Quem responde por cada meta · ${CASAS_METAS.find(([k]) => k === casa)?.[1] ?? NOMES[casa]}`} sub={`${SUB_CASA[casa] ? SUB_CASA[casa] + ". " : ""}Cada coluna é uma pessoa e soma 100. Quanto mais forte o azul, maior o peso daquela meta na nota dela. Na direita, o dono principal de cada meta.`}>
         <div className="overflow-x-auto">
           <table className="w-full border-separate border-spacing-0 text-[13px] tabular-nums" style={{ minWidth: 520 + cols.length * 76 }}>
             <thead>
@@ -1048,7 +1084,7 @@ function Metas({ c, docs }: { c: Calc; docs: Docs }) {
         <Segmented value={vista} onChange={setVista} options={[["casas", "Por restaurante"], ["sim", "Simulador de bônus"], ["lideres", "Por líder"]]} />
       </div>
       {vista === "casas" ? <MatrizCasa c={c} docs={docs} casa={casaSel} setCasa={setCasaSel} /> : null}
-      {vista === "sim" ? <Simulador c={c} docs={docs} casa={casaSel} setCasa={setCasaSel} /> : null}
+      {vista === "sim" ? <Simulador c={c} docs={docs} casa={casaSel === "novos" ? "campos" : casaSel} setCasa={setCasaSel} /> : null}
       {vista === "lideres" ? (
       <>
       <div className="flex flex-wrap items-center justify-between gap-3">

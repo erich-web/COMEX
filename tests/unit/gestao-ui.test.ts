@@ -34,7 +34,11 @@ it("tela da gestão renderiza todas as abas sem erro", async () => {
   await click("Caixa"); out.push(div.textContent!.slice(0, 1500));
   await click("Metas e bônus"); out.push("MATRIZ: " + div.textContent!);
   await click("Mercearia Amauri"); out.push("MATRIZ AMAURI: " + div.textContent!.slice(0, 3000));
-  await click("Mercearia Campos");
+  await click("Eventos SP"); out.push("EVSP: " + div.textContent!.slice(0, 3000));
+  await click("Eventos Campos"); out.push("EVCAMPOS: " + div.textContent!.slice(0, 3000));
+  await click("Novos negócios"); out.push("NOVOS: " + div.textContent!.slice(0, 3000));
+  await click("Simulador de bônus"); await click("Eventos SP"); out.push("SIMSP: " + div.textContent!.slice(0, 3000));
+  await click("Por restaurante"); await click("Mercearia Campos");
   await click("Simulador de bônus"); out.push("SIM: " + div.textContent!);
   await click("Meio caminho"); out.push("SIM MEIO: " + div.textContent!);
   await click("No orçado"); expect(div.textContent).toContain("ninguém recebe bônus");
