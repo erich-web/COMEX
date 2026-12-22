@@ -32,7 +32,13 @@ it("tela da gestão renderiza todas as abas sem erro", async () => {
   const linha = [...div.querySelectorAll("tr")].find((t) => t.textContent?.startsWith("CMV")) as HTMLElement; await act(async () => linha.click());
   out.push("DRE dv pct: " + div.querySelector("table")!.textContent!.slice(0, 900));
   await click("Caixa"); out.push(div.textContent!.slice(0, 1500));
-  await click("Metas e bônus"); out.push("METAS: " + div.textContent!);
+  await click("Metas e bônus"); out.push("MATRIZ: " + div.textContent!);
+  await click("Mercearia Amauri"); out.push("MATRIZ AMAURI: " + div.textContent!.slice(0, 3000));
+  await click("Mercearia Campos");
+  await click("Simulador de bônus"); out.push("SIM: " + div.textContent!);
+  await click("Meio caminho"); out.push("SIM MEIO: " + div.textContent!);
+  await click("No orçado"); expect(div.textContent).toContain("ninguém recebe bônus");
+  await click("Por líder"); out.push("METAS: " + div.textContent!);
   const nome = [...div.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Michel")) as HTMLElement; await act(async () => nome.click());
   out.push("DET: " + div.textContent!.slice(0, 4000));
   await click("Apresentar para o time");

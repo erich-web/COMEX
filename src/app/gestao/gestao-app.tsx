@@ -10,7 +10,7 @@ import { toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import metasBi from "@/lib/gestao/metas_bi.json";
 import { Apresentacao } from "./apresentacao";
-import { KPI, OPCOES_CAMPOS, POOL_CASA, POOL_CORP, POOL_SOCIO, TETO_SALARIOS, lideresFn, notasFn, type Nota } from "@/lib/gestao/metas";
+import { KPI, KPIS, OPCOES_CAMPOS, POOL_CASA, POOL_CORP, POOL_SOCIO, TETO_SALARIOS, kpiValor, lideresFn, notasFn, simularFn, type Lider, type Nota } from "@/lib/gestao/metas";
 import {
   BONUS_PCT, CAT_NOME, CATS, CUSTO, DRE, MESES, UNIDADES, bonusFn, desviosFn, importarFn, inicParaMovs, iso, modeloFn, mondayOf, movsParaInic, pedeComentario,
   planoSemDividaFn, ponteSaldo, semanasFn, serie, somarFn, statusFn, total, ultimoFechado, type Cen, type Empresa, type Lacuna, type Movs,
@@ -794,6 +794,175 @@ function Caixa({ c, sel, setSel }: { c: Calc; sel: string; setSel: (s: string) =
   );
 }
 
+/* ---------- Metas por restaurante ---------- */
+const CASAS_METAS: [string, string][] = [["campos", "Mercearia Campos"], ["mamma", "Mamma Gorda"], ["bambam", "Bam Bam Café"], ["amauri", "Mercearia Amauri"], ["nami", "NAMI"]];
+const ORDEM_KPI = KPIS.map((k) => k.k);
+
+function MatrizCasa({ c, docs, casa, setCasa }: { c: Calc; docs: Docs; casa: string; setCasa: (v: string) => void }) {
+  const lideres = useMemo(() => lideresFn(docs.premissas), [docs.premissas]);
+  const kpiReal = useMemo(() => docs.real_mes.filter((r) => r.tipo === "kpi"), [docs.real_mes]);
+  const [comCorp, setComCorp] = useState(false);
+  const daCasa = lideres.filter((l) => l.time === "casa" && l.casas.includes(casa));
+  const socios = lideres.filter((l) => l.time === "socio" && l.casas.includes(casa));
+  const corp = comCorp ? lideres.filter((l) => l.time === "corp") : [];
+  const cols = [...daCasa, ...socios, ...corp];
+  const kpis = ORDEM_KPI.filter((k) => cols.some((l) => l.kpis.some(([x]) => x === k)));
+  const peso = (l: Lider, k: string) => l.kpis.find(([x]) => x === k)?.[1] ?? 0;
+  const vals = Object.fromEntries(kpis.map((k) => [k, kpiValor(k, [casa], c.views, metasBi, kpiReal)]));
+  const cor = (p: number) => (p === 0 ? "" : p >= 30 ? "bg-[#0071e3] text-white" : p >= 15 ? "bg-[#7ab8f5] text-white" : "bg-[#dcebfc] text-[#0b4f9c]");
+  const grupoNome = (l: Lider) => (l.time === "socio" ? "Sócio" : l.time === "corp" ? "Corporativo" : l.papel);
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-3">
+        <Segmented value={casa} onChange={setCasa} options={CASAS_METAS} />
+        <label className="inline-flex items-center gap-2 text-[14px] text-[#6e6e73]"><input type="checkbox" checked={comCorp} onChange={(e) => setComCorp(e.target.checked)} className="size-4 accent-[#0071e3]" /> Mostrar o corporativo</label>
+      </div>
+      <Card flush title={`Quem responde por cada meta · ${NOMES[casa]}`} sub="Cada coluna é uma pessoa e soma 100. Quanto mais forte o azul, maior o peso daquela meta na nota dela. Na direita, o dono principal de cada meta.">
+        <div className="overflow-x-auto">
+          <table className="w-full border-separate border-spacing-0 text-[13px] tabular-nums" style={{ minWidth: 520 + cols.length * 76 }}>
+            <thead>
+              <tr>
+                <th className="sticky left-0 z-10 w-[220px] bg-white pb-2 pl-5 pr-3 text-left align-bottom text-[13px] font-medium text-[#86868b] sm:pl-6">Meta</th>
+                <th className="w-[84px] px-2 pb-2 text-right align-bottom font-medium text-[#86868b]">Piso</th>
+                <th className="w-[84px] px-2 pb-2 text-right align-bottom font-medium text-[#86868b]">Meta</th>
+                {cols.map((l) => (
+                  <th key={l.id} className="w-[76px] px-1 pb-2 text-center align-bottom">
+                    <div className="text-[14px] font-semibold text-[#1d1d1f]">{l.nome}</div>
+                    <div className="text-[11px] font-normal leading-tight text-[#86868b]">{grupoNome(l)}</div>
+                  </th>
+                ))}
+                <th className="min-w-[140px] pb-2 pl-3 pr-5 text-left align-bottom font-medium text-[#86868b] sm:pr-6">Dono principal</th>
+              </tr>
+            </thead>
+            <tbody>
+              {kpis.map((k) => {
+                const v = vals[k];
+                const max = Math.max(...cols.map((l) => peso(l, k)));
+                const donos = cols.filter((l) => peso(l, k) === max && max > 0).map((l) => l.nome);
+                return (
+                  <tr key={k}>
+                    <td className="sticky left-0 z-10 border-t border-[#f0f0f2] bg-white py-2 pl-5 pr-3 sm:pl-6">
+                      <div className="text-[14px] text-[#1d1d1f]">{KPI[k].nome}</div>
+                      <div className="text-[11px] text-[#86868b]">{KPI[k].fonte === "auto" ? "automático, do DRE" : "lançado todo mês"}</div>
+                    </td>
+                    <td className="border-t border-[#f0f0f2] px-2 py-2 text-right text-[#86868b]">{fmtKpi(k, v.piso)}</td>
+                    <td className="border-t border-[#f0f0f2] px-2 py-2 text-right font-medium">{fmtKpi(k, v.meta)}</td>
+                    {cols.map((l) => {
+                      const p = peso(l, k);
+                      return (
+                        <td key={l.id} className="border-t border-[#f0f0f2] p-1 text-center">
+                          {p ? <span className={cn("inline-flex h-8 w-12 items-center justify-center rounded-[8px] text-[13px] font-semibold", cor(p))}>{p}</span> : <span className="text-[#d2d2d7]">·</span>}
+                        </td>
+                      );
+                    })}
+                    <td className="border-t border-[#f0f0f2] py-2 pl-3 pr-5 text-[14px] font-medium sm:pr-6">{donos.join(", ")}</td>
+                  </tr>
+                );
+              })}
+              <tr>
+                <td className="sticky left-0 z-10 border-t-2 border-[#d2d2d7] bg-white py-2 pl-5 pr-3 text-[13px] text-[#6e6e73] sm:pl-6">Parte do bônus da casa</td>
+                <td colSpan={2} className="border-t-2 border-[#d2d2d7]" />
+                {cols.map((l) => (
+                  <td key={l.id} className="border-t-2 border-[#d2d2d7] py-2 text-center text-[13px] font-semibold">{l.time === "casa" ? pct(l.cota, 1) : <span className="text-[11px] font-normal text-[#86868b]">{l.time === "socio" ? `${pct(POOL_SOCIO, 0)} à parte` : `${pct(POOL_CORP, 0)} à parte`}</span>}</td>
+                ))}
+                <td className="border-t-2 border-[#d2d2d7]" />
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </Card>
+      <p className="px-1 text-[13px] text-[#86868b]">Piso é o orçado (vale 0 ponto) e meta é o alvo (vale 100). Metas não financeiras vêm do mapa do BI. Para mudar um peso, abra a pessoa em “Por líder”.</p>
+    </>
+  );
+}
+
+/* ---------- Simulador de bônus ---------- */
+function Simulador({ c, docs, casa, setCasa }: { c: Calc; docs: Docs; casa: string; setCasa: (v: string) => void }) {
+  const lideres = useMemo(() => lideresFn(docs.premissas), [docs.premissas]);
+  const [caminho, setCaminho] = useState(1);
+  const [pts, setPts] = useState<Record<string, number>>({});
+  const r = useMemo(() => simularFn(casa, caminho, pts, lideres, c.views), [casa, caminho, pts, lideres, c.views]);
+  const casaL = r.linhas.filter((x) => x.lider.time === "casa");
+  const kpisCasa = ORDEM_KPI.filter((k) => k !== "lucro" && casaL.some((x) => x.lider.kpis.some(([y]) => y === k)));
+  const kpisOutros = ORDEM_KPI.filter((k) => k !== "lucro" && !kpisCasa.includes(k) && r.linhas.some((x) => x.lider.kpis.some(([y]) => y === k)));
+  const totCasa = casaL.reduce((a, x) => a + x.bonus, 0);
+  const totTodos = r.linhas.reduce((a, x) => a + x.bonus, 0);
+  const presets: [string, number, number][] = [["No orçado", 0, 60], ["Meio caminho", 0.5, 80], ["Na meta", 1, 100], ["Acima da meta", 1.5, 110]];
+  const aplicar = (cm: number, p: number) => { setCaminho(cm); setPts(Object.fromEntries([...kpisCasa, ...kpisOutros].map((k) => [k, KPI[k].unid === "rs" ? p : Math.min(100, p)]))); };
+  const Slider = ({ k }: { k: string }) => {
+    const max = KPI[k].unid === "rs" ? 120 : 100;
+    const v = pts[k] ?? 100;
+    return (
+      <label className="block">
+        <div className="flex items-baseline justify-between gap-2 text-[14px]">
+          <span className="truncate">{KPI[k].nome}</span>
+          <span className={cn("font-semibold tabular-nums", v >= 100 ? "text-[#248a3d]" : v >= 50 ? "text-[#c93400]" : "text-[#ff3b30]")}>{v}</span>
+        </div>
+        <input type="range" min={0} max={max} step={5} value={v} onChange={(e) => setPts((o) => ({ ...o, [k]: Number(e.target.value) }))} className="mt-1 w-full accent-[#0071e3]" />
+      </label>
+    );
+  };
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-3">
+        <Segmented value={casa} onChange={setCasa} options={CASAS_METAS} />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+        <div className="space-y-4">
+          <Card title="1. Onde o lucro fecha">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="text-[32px] font-semibold tracking-[-0.02em] tabular-nums">{brl(r.lucro)}</span>
+              <span className="text-[14px] text-[#86868b]">{caminho === 0 ? "no orçado" : caminho === 1 ? "na meta" : `${nf(0).format(caminho * 100)}% do caminho até a meta`}</span>
+            </div>
+            <input type="range" min={-0.5} max={2} step={0.05} value={caminho} onChange={(e) => setCaminho(Number(e.target.value))} className="mt-3 w-full accent-[#0071e3]" aria-label="Lucro da casa" />
+            <div className="mt-1 flex justify-between text-[12px] text-[#86868b]"><span>abaixo</span><span>orçado {brl(r.orcado)}</span><span>meta {brl(r.meta)}</span><span>acima</span></div>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {presets.map(([n, cm, p]) => <button key={n} onClick={() => aplicar(cm, p)} className="rounded-full bg-[#f5f5f7] px-3.5 py-1.5 text-[14px] hover:bg-[#e8e8ed]">{n}</button>)}
+            </div>
+          </Card>
+          <Card title="2. Quanto cada meta atingiu" sub="Pontos: 0 no piso, 100 na meta. Vendas podem ir a 120.">
+            <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+              {kpisCasa.map((k) => <Slider key={k} k={k} />)}
+            </div>
+            {kpisOutros.length ? (
+              <details className="mt-4">
+                <summary className="cursor-pointer text-[14px] text-[#0071e3]">Metas do corporativo e dos sócios</summary>
+                <div className="mt-3 grid gap-x-6 gap-y-3 sm:grid-cols-2">{kpisOutros.map((k) => <Slider key={k} k={k} />)}</div>
+              </details>
+            ) : null}
+          </Card>
+        </div>
+        <Card title="3. O bônus de cada um">
+          <div className="grid grid-cols-2 gap-4 rounded-[16px] bg-[#f5f5f7] p-4">
+            <div><div className="text-[13px] text-[#86868b]">Excedente da casa</div><div className="text-[22px] font-semibold tabular-nums">{brl(r.excedente)}</div></div>
+            <div><div className="text-[13px] text-[#86868b]">Bônus dos líderes da casa</div><div className="text-[22px] font-semibold tabular-nums text-[#248a3d]">{brl(totCasa)}</div></div>
+          </div>
+          {r.excedente <= 0 ? <p className="mt-4 rounded-[12px] bg-[#fff1f0] p-3 text-[14px] text-[#d70015]">Lucro no orçado ou abaixo: ninguém recebe bônus, por melhor que seja a nota.</p> : null}
+          {(["casa", "socio", "corp"] as const).map((t) => {
+            const ls = r.linhas.filter((x) => x.lider.time === t);
+            if (!ls.length) return null;
+            return (
+              <div key={t} className="mt-5">
+                <div className="mb-1 text-[13px] font-medium text-[#86868b]">{t === "casa" ? "Líderes da casa" : t === "socio" ? "Sócios (parte que vem desta casa)" : "Corporativo (parte que vem desta casa)"}</div>
+                <ul className="divide-y divide-[#f0f0f2]">
+                  {ls.map((x) => (
+                    <li key={x.lider.id} className="grid grid-cols-[1fr_110px_90px] items-center gap-3 py-2">
+                      <div className="min-w-0"><div className="truncate text-[15px] font-medium">{x.lider.nome}</div><div className="truncate text-[12px] text-[#86868b]">{x.lider.papel} · {pct(x.lider.cota, 1)} do pool</div></div>
+                      <div className="flex items-center gap-2"><Barra v={x.nota} /><span className="w-8 text-right text-[13px] font-semibold tabular-nums">{nf(0).format(x.nota)}</span></div>
+                      <div className="text-right text-[15px] font-semibold tabular-nums">{brl(x.bonus)}</div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+          <p className="mt-4 text-[13px] text-[#86868b]">Total deste cenário, com sócios e corporativo: {brl(totTodos)}. Bônus = {pct(POOL_CASA, 0)} do excedente × parte da pessoa × nota. Metade do bônus dos sócios fica diferida.{r.linhas.some((x) => x.teto != null) ? ` Teto de ${TETO_SALARIOS} salários aplicado.` : " O teto de 3 salários entra quando o salário estiver cadastrado."}</p>
+        </Card>
+      </div>
+    </>
+  );
+}
+
 /* ---------- Metas e bônus ---------- */
 const fmtKpi = (k: string, v: number | null) => {
   const d = KPI[k];
@@ -819,6 +988,8 @@ function Barra({ v }: { v: number | null }) {
 function Metas({ c, docs }: { c: Calc; docs: Docs }) {
   const { pending, save } = useSave();
   const [time, setTime] = useState<"casa" | "corp" | "socio">("casa");
+  const [vista, setVista] = useState<"casas" | "sim" | "lideres">("casas");
+  const [casaSel, setCasaSel] = useState("campos");
   const [aberto, setAberto] = useState<string | null>(null);
   const [apresentar, setApresentar] = useState(false);
   const kpiReal = useMemo(() => docs.real_mes.filter((r) => r.tipo === "kpi"), [docs.real_mes]);
@@ -873,6 +1044,13 @@ function Metas({ c, docs }: { c: Calc; docs: Docs }) {
         </div>
       </section>
 
+      <div className="flex justify-center">
+        <Segmented value={vista} onChange={setVista} options={[["casas", "Por restaurante"], ["sim", "Simulador de bônus"], ["lideres", "Por líder"]]} />
+      </div>
+      {vista === "casas" ? <MatrizCasa c={c} docs={docs} casa={casaSel} setCasa={setCasaSel} /> : null}
+      {vista === "sim" ? <Simulador c={c} docs={docs} casa={casaSel} setCasa={setCasaSel} /> : null}
+      {vista === "lideres" ? (
+      <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Segmented value={time} onChange={(v) => { setTime(v); setAberto(null); }} options={[["casa", "Casas"], ["corp", "Corporativo"], ["socio", "Sócios"]]} />
         <span className="text-[13px] text-[#86868b]">Nota e bônus pelo ano projetado. Toque num nome para ver as metas.</span>
@@ -932,6 +1110,9 @@ function Metas({ c, docs }: { c: Calc; docs: Docs }) {
           </div>
           <p className="mt-3 text-[13px] text-[#86868b]">Recomendo o formato com pesos: os dois sentem o lucro de Campos inteiro, então ninguém empurra problema para o outro, e o peso em vendas aproveita o que o Felipe faz melhor.</p>
         </Card>
+      ) : null}
+
+      </>
       ) : null}
 
       <Card title="Lançar indicadores do mês" sub="Risposta, NPS, nutricionista, estoque, ficha técnica, pessoas e Campos Hall. Financeiro vem sozinho do DRE.">

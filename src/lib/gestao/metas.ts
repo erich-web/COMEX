@@ -201,3 +201,32 @@ export function notasFn(lideres: (Lider & { salario: number })[], views: Record<
     return { lider: l, linhas, nota, medido: pesoT ? pesoM / pesoT : 0, pool, bonus, teto };
   });
 }
+
+/* ---------- simulador ---------- */
+export type SimLinha = { lider: Lider & { salario: number }; nota: number; pool: number; bonus: number; teto: number | null };
+
+/**
+ * Simula o bônus de uma casa. `caminho` diz onde o lucro fecha entre o orçado (0) e a meta (1), podendo passar de 1.
+ * `pts` dá os pontos de cada meta (0 a 100, ou até 120 em vendas); a meta de lucro sai do `caminho`.
+ * Corporativo e sócios aparecem com a parte que vem desta casa.
+ */
+export function simularFn(casa: string, caminho: number, pts: Record<string, number>, lideres: (Lider & { salario: number })[], views: Record<string, Empresa>): { excedente: number; lucro: number; orcado: number; meta: number; linhas: SimLinha[] } {
+  const e = views[casa];
+  const orcado = e ? tot(e.der.ll.orc) : 0, meta = e ? tot(e.der.ll.meta) : 0;
+  const lucro = orcado + caminho * (meta - orcado);
+  const excedente = Math.max(0, lucro - orcado);
+  const ptLucro = pontos("lucro", { piso: orcado, meta, real: lucro }) ?? 0;
+  const ponto = (k: string) => (k === "lucro" ? ptLucro : pts[k] ?? 100);
+  const linhas = lideres
+    .filter((l) => l.time === "corp" || l.casas.includes(casa))
+    .map((l) => {
+      const pesoT = l.kpis.reduce((a, [, p]) => a + p, 0) || 1;
+      const nota = l.kpis.reduce((a, [k, p]) => a + p * ponto(k), 0) / pesoT;
+      const taxa = l.time === "casa" ? POOL_CASA : l.time === "corp" ? POOL_CORP : POOL_SOCIO;
+      const pool = taxa * l.cota * excedente;
+      const teto = l.salario > 0 ? TETO_SALARIOS * l.salario : null;
+      const b = pool * Math.min(1.2, nota / 100);
+      return { lider: l, nota, pool, bonus: teto != null ? Math.min(teto, b) : b, teto };
+    });
+  return { excedente, lucro, orcado, meta, linhas };
+}

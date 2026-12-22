@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import base from "@/lib/gestao/plano_base.json";
 import bi from "@/lib/gestao/metas_bi.json";
 import { modeloFn, somarFn } from "@/lib/gestao/calc";
-import { LIDERES, lideresFn, notasFn, pontos } from "@/lib/gestao/metas";
+import { LIDERES, lideresFn, notasFn, pontos, simularFn } from "@/lib/gestao/metas";
 
 const prem = [
   { id: "campos", nome: "Campos", tipo: "rest", orc_receita: 32000000, meta_rec_pct: 8, imp_pp: 2 },
@@ -42,5 +42,20 @@ describe("metas e bônus", () => {
     const m = n.find((x) => x.lider.id === "michel")!;
     expect(m.medido).toBe(1);
     expect(m.nota).toBeGreaterThanOrEqual(99);
+  });
+  it("simulador: orçado não paga, meta com nota 100 paga 15% × cota, nota baixa reduz", () => {
+    const ents = modeloFn(base as never, prem, [], [], "orc");
+    const views = Object.fromEntries(ents.map((e) => [e.ent, e]));
+    const ls = lideresFn([]);
+    expect(simularFn("campos", 0, {}, ls, views).linhas.every((x) => x.bonus === 0)).toBe(true);
+    const r = simularFn("campos", 1, {}, ls, views);
+    expect(r.excedente).toBeGreaterThan(0);
+    const michel = r.linhas.find((x) => x.lider.id === "michel")!;
+    expect(michel.nota).toBeCloseTo(100);
+    expect(michel.bonus).toBeCloseTo(0.15 * michel.lider.cota * r.excedente);
+    const baixo = simularFn("campos", 1, { r_servico: 0, nps: 0 }, ls, views).linhas.find((x) => x.lider.id === "michel")!;
+    expect(baixo.bonus).toBeLessThan(michel.bonus);
+    expect(r.linhas.some((x) => x.lider.time === "corp")).toBe(true);
+    expect(r.linhas.some((x) => x.lider.id === "chico")).toBe(false);
   });
 });
