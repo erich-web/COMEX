@@ -10,8 +10,8 @@ import { toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import metasBi from "@/lib/gestao/metas_bi.json";
 import { Apresentacao } from "./apresentacao";
-import { DESAFIO, diaADia, frequencia } from "@/lib/gestao/material";
-import { CAMPOS_REGIAO, EH_EVENTO, KPI, KPIS, OPCOES_CAMPOS, kpisParaTexto, type KpiPeso, POOL_CASA, POOL_CORP, POOL_SOCIO, TETO_SALARIOS, kpiValor, lideresFn, notasFn, simularFn, type Lider, type Nota } from "@/lib/gestao/metas";
+import { DESAFIO, acoesDe, diaADia, frequencia } from "@/lib/gestao/material";
+import { CAMPOS_REGIAO, EH_EVENTO, KPI, KPIS, OPCOES_CAMPOS, kpisParaTexto, type KpiPeso, PARTE_PADRAO, POOL, REMOVIDAS, TETO_SALARIOS, fatiaNaCasa, operacoesDe, parteDe, kpiValor, lideresFn, notasFn, simularFn, type Lider, type Nota } from "@/lib/gestao/metas";
 import {
   BONUS_PCT, CAT_NOME, CATS, CUSTO, DRE, MESES, UNIDADES, bonusFn, desviosFn, importarFn, inicParaMovs, iso, modeloFn, mondayOf, movsParaInic, pedeComentario,
   planoSemDividaFn, ponteSaldo, semanasFn, serie, somarFn, statusFn, total, ultimoFechado, type Cen, type Empresa, type Lacuna, type Movs,
@@ -797,9 +797,10 @@ function Caixa({ c, sel, setSel }: { c: Calc; sel: string; setSel: (s: string) =
 
 /* ---------- Metas por restaurante ---------- */
 // metas do documento METAS A&B 2027 do BI (Wesley), na ordem dele
-const METAS_REST = ["fat", "cmv", "cmo", "prime", "estrutura", "fixas", "margem", "extras", "dobras", "rescisoes", "quadro", "nps", "r_comida", "r_servico", "r_ambiente", "nutri", "acur", "ficha"];
-// Eventos SP e Eventos Campos: mesma lista (a do Campos Hall no documento do BI) e NPS
-const METAS_EV = ["ch_receita", "ch_eventos", "ch_ocup", "ch_ticket", "ch_vazios", "ch_energia", "ch_top3", "ch_publico", "ch_merc", "ch_margem", "nps"];
+// sem estrutura e fixas, que saíram do quadro (Erich, 23/12)
+const METAS_REST = ["fat", "cmv", "cmo", "prime", "margem", "extras", "dobras", "rescisoes", "quadro", "nps", "r_comida", "r_servico", "r_ambiente", "nutri", "acur", "ficha"];
+// Eventos SP e Eventos Campos: só receita bruta, NPS, CMO, despesa com estrutura e margem líquida (Erich, 23/12)
+const METAS_EV = ["fat", "nps", "cmo", "estrutura", "margem"];
 const METAS_DOC: Record<string, string[]> = {
   campos: METAS_REST, amauri: METAS_REST, mamma: METAS_REST, bambam: METAS_REST, nami: METAS_REST,
   casa_amauri: METAS_EV, catering: METAS_EV,
@@ -871,7 +872,54 @@ function NovosNegocios({ c, docs }: { c: Calc; docs: Docs }) {
     </Card>
   );
 }
-const ORDEM_KPI = KPIS.map((k) => k.k);
+const ORDEM_KPI = KPIS.map((k) => k.k).filter((k) => !REMOVIDAS.includes(k));
+
+/* ---------- Ações desejáveis por pessoa (não pesam no bônus) ---------- */
+function AcoesPorPessoa({ docs }: { docs: Docs }) {
+  const { save, pending } = useSave();
+  const lideres = useMemo(() => lideresFn(docs.premissas), [docs.premissas]);
+  const [edit, setEdit] = useState<string | null>(null);
+  const [txt, setTxt] = useState("");
+  const grupos: [string, Lider[]][] = [
+    ["Sócios", lideres.filter((l) => l.time === "socio")],
+    ...(["campos", "mamma", "bambam", "amauri", "nami"].map((cs) => [NOMES[cs], lideres.filter((l) => l.time === "casa" && l.casas[0] === cs)] as [string, Lider[]])),
+    ["Corporativo", lideres.filter((l) => l.time === "corp")],
+  ];
+  return (
+    <>
+      <p className="px-1 text-[14px] text-[#6e6e73]">Recomendações e ideias que cada pessoa deve buscar no ano. Não entram na nota nem no bônus, e aparecem no material individual. Os textos em cinza são sugestões; ao editar, ficam os seus.</p>
+      {grupos.map(([g, ls]) => (
+        <Card key={g} title={g}>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {ls.map((l) => {
+              const a = acoesDe(l, docs.premissas);
+              return (
+                <div key={l.id} className="rounded-[16px] bg-[#f5f5f7] p-4">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <div><span className="text-[15px] font-semibold">{l.nome}</span> <span className="text-[13px] text-[#86868b]">{l.papel}</span></div>
+                    {edit !== l.id ? <button className="text-[13px] text-[#0071e3] hover:underline" onClick={() => { setEdit(l.id); setTxt(a.itens.join("\n")); }}>Editar</button> : null}
+                  </div>
+                  {edit === l.id ? (
+                    <div className="mt-2">
+                      <textarea aria-label={`Ações de ${l.nome}`} rows={6} value={txt} onChange={(e) => setTxt(e.target.value)} className="w-full rounded-[10px] bg-white p-2 text-[14px] outline-none ring-[#0071e3] focus:ring-2" />
+                      <div className="mt-1 flex items-center gap-3 text-[13px]">
+                        <span className="text-[#86868b]">Uma ação por linha.</span>
+                        <button className={btnCls} disabled={pending} onClick={() => { const ex: Row = { ...(docs.premissas.find((p) => p.id === `lider_${l.id}`) ?? {}), tipo: "lider", acoes: txt }; delete ex.id; save("premissas", `lider_${l.id}`, ex, () => setEdit(null)); }}>Salvar</button>
+                        <button className="text-[#0071e3]" onClick={() => setEdit(null)}>Cancelar</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <ul className={cn("mt-2 list-disc space-y-1 pl-5 text-[14px]", !a.salvo && "text-[#6e6e73]")}>{a.itens.map((t) => <li key={t}>{t}</li>)}</ul>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      ))}
+    </>
+  );
+}
 
 function MatrizCasa({ c, docs, casa, setCasa }: { c: Calc; docs: Docs; casa: string; setCasa: (v: string) => void }) {
   const lideres = useMemo(() => lideresFn(docs.premissas), [docs.premissas]);
@@ -887,7 +935,7 @@ function MatrizCasa({ c, docs, casa, setCasa }: { c: Calc; docs: Docs; casa: str
   const doDoc = METAS_DOC[casa] ?? [];
   // metas de eventos só aparecem nas unidades de eventos; a receita do Campos Hall não entra nas casas
   const cabe = (k: string) => EH_EVENTO(casa) || KPI[k].escopo !== "ch";
-  const kpis = [...doDoc, ...ORDEM_KPI.filter((k) => !doDoc.includes(k) && cabe(k) && cols.some((l) => l.kpis.some(([x]) => x === k)))];
+  const kpis = [...doDoc, ...ORDEM_KPI.filter((k) => !doDoc.includes(k) && cabe(k) && !REMOVIDAS.includes(k) && cols.some((l) => l.kpis.some(([x]) => x === k)))];
   const peso = (l: Lider, k: string) => { const t = l.kpis.find(([x]) => x === k); return !t || !cabe(k) || (t[2] && !t[2].includes(casa)) ? 0 : t[1]; };
   const somaL = (l: Lider) => l.kpis.reduce((a, t) => a + t[1], 0);
   // grava a lista inteira de pesos da pessoa (0 tira a meta dela)
@@ -972,10 +1020,10 @@ function MatrizCasa({ c, docs, casa, setCasa }: { c: Calc; docs: Docs; casa: str
                 );
               })}
               <tr>
-                <td className="sticky left-0 z-10 border-t-2 border-[#d2d2d7] bg-white py-2 pl-5 pr-3 text-[13px] text-[#6e6e73] sm:pl-6">Parte do bônus da casa</td>
+                <td className="sticky left-0 z-10 border-t-2 border-[#d2d2d7] bg-white py-2 pl-5 pr-3 text-[13px] text-[#6e6e73] sm:pl-6">Parte do bônus da casa ({pct(POOL, 0)} do excedente)</td>
                 <td colSpan={2} className="border-t-2 border-[#d2d2d7]" />
                 {cols.map((l) => (
-                  <td key={l.id} className="border-t-2 border-[#d2d2d7] py-2 text-center text-[13px] font-semibold">{l.time === "casa" ? pct(l.cota, 1) : <span className="text-[11px] font-normal text-[#86868b]">{l.time === "socio" ? `${pct(POOL_SOCIO, 0)} à parte` : `${pct(POOL_CORP, 0)} à parte`}</span>}</td>
+                  <td key={l.id} className="border-t-2 border-[#d2d2d7] py-2 text-center text-[13px] font-semibold">{pct(fatiaNaCasa(l, casa, lideres), 1)}</td>
                 ))}
                 <td className="border-t-2 border-[#d2d2d7]" />
               </tr>
@@ -1059,7 +1107,7 @@ function Simulador({ c, docs, casa, setCasa }: { c: Calc; docs: Docs; casa: stri
                 <ul className="divide-y divide-[#f0f0f2]">
                   {ls.map((x) => (
                     <li key={x.lider.id} className="grid grid-cols-[1fr_110px_90px] items-center gap-3 py-2">
-                      <div className="min-w-0"><div className="truncate text-[15px] font-medium">{x.lider.nome}</div><div className="truncate text-[12px] text-[#86868b]">{x.lider.papel} · {pct(x.lider.cota, 1)} do pool</div></div>
+                      <div className="min-w-0"><div className="truncate text-[15px] font-medium">{x.lider.nome}</div><div className="truncate text-[12px] text-[#86868b]">{x.lider.papel} · {pct(fatiaNaCasa(x.lider, casa, lideres), 1)} do pool</div></div>
                       <div className="flex items-center gap-2"><Barra v={x.nota} /><span className="w-8 text-right text-[13px] font-semibold tabular-nums">{nf(0).format(x.nota)}</span></div>
                       <div className="text-right text-[15px] font-semibold tabular-nums">{brl(x.bonus)}</div>
                     </li>
@@ -1068,7 +1116,7 @@ function Simulador({ c, docs, casa, setCasa }: { c: Calc; docs: Docs; casa: stri
               </div>
             );
           })}
-          <p className="mt-4 text-[13px] text-[#86868b]">Total deste cenário, com sócios e corporativo: {brl(totTodos)}. Bônus = {pct(POOL_CASA, 0)} do excedente × parte da pessoa × nota. Metade do bônus dos sócios fica diferida.{r.linhas.some((x) => x.teto != null) ? ` Teto de ${TETO_SALARIOS} salários aplicado.` : " O teto de 3 salários entra quando o salário estiver cadastrado."}</p>
+          <p className="mt-4 text-[13px] text-[#86868b]">Total deste cenário, com sócios e corporativo: {brl(totTodos)}. Bônus = {pct(POOL, 0)} do excedente × parte da pessoa × nota. Metade do bônus dos sócios fica diferida.{r.linhas.some((x) => x.teto != null) ? ` Teto de ${TETO_SALARIOS} salários aplicado.` : " O teto de 3 salários entra quando o salário estiver cadastrado."}</p>
         </Card>
       </div>
     </>
@@ -1082,9 +1130,9 @@ const fmtKpi = (k: string, v: number | null) => {
   return d.unid === "rs" ? brl(v) : d.unid === "pct" ? pct(v, 1) : nf(0).format(v);
 };
 const CURTO: Record<string, string> = { lucro_regiao: "Lucro do grupo", garcom_venda: "Venda por garçom", garcom_nps: "NPS por garçom", ch_margem: "Margem dos eventos", rescisoes: "Rescisões", quadro: "Quadro", nutri: "Nutricionista",  ch_receita: "Receita de eventos", r_servico: "Serviço", r_comida: "Comida", r_ambiente: "Ambiente", prime: "Prime cost", desp: "Estrutura e fixas", fat: "Faturamento", lucro: "Lucro", acur: "Estoque", nps: "NPS" };
-const CASAS_KPI: [string, string][] = [["campos", "Mercearia Campos"], ["amauri", "Mercearia Amauri"], ["mamma", "Mamma Gorda"], ["nami", "NAMI"], ["bambam", "Bam Bam Café"], ["campos_hall", "Eventos Campos"], ["eventos_sp", "Eventos SP"], ["grupo", "Grupo (corporativo)"], ["acess_sp", "Receitas acessórias SP"], ["acess_campos", "Receitas acessórias Campos"], ["acess_buzios", "Receitas acessórias Búzios"]];
-const KPIS_DA: Record<string, string[]> = { campos_hall: METAS_EV, eventos_sp: METAS_EV, grupo: ["painel_d5", "obrig"], acess_sp: ["acess"], acess_campos: ["acess"], acess_buzios: ["acess"] };
-const KPIS_CASA = ["r_comida", "r_servico", "r_ambiente", "nps", "nutri", "acur", "ficha", "quadro", "extras", "dobras", "rescisoes", "garcom_venda", "garcom_nps"];
+const CASAS_KPI: [string, string][] = [["campos", "Mercearia Campos"], ["amauri", "Mercearia Amauri"], ["mamma", "Mamma Gorda"], ["nami", "NAMI"], ["bambam", "Bam Bam Café"], ["campos_hall", "Eventos Campos"], ["eventos_sp", "Eventos SP"], ["acess_sp", "Receitas acessórias SP"], ["acess_campos", "Receitas acessórias Campos"], ["acess_buzios", "Receitas acessórias Búzios"]];
+const KPIS_DA: Record<string, string[]> = { campos_hall: ["nps"], eventos_sp: ["nps"], acess_sp: ["acess"], acess_campos: ["acess"], acess_buzios: ["acess"] };
+const KPIS_CASA = ["r_comida", "r_servico", "r_ambiente", "nps", "nutri", "acur", "ficha", "quadro", "extras", "dobras", "rescisoes"];
 const TIME_NOME = { casa: "Casas", corp: "Corporativo", socio: "Sócios" } as const;
 
 function Barra({ v }: { v: number | null }) {
@@ -1100,7 +1148,7 @@ function Barra({ v }: { v: number | null }) {
 function Metas({ c, docs }: { c: Calc; docs: Docs }) {
   const { pending, save } = useSave();
   const [time, setTime] = useState<"casa" | "corp" | "socio">("casa");
-  const [vista, setVista] = useState<"casas" | "sim" | "lideres">("casas");
+  const [vista, setVista] = useState<"casas" | "sim" | "lideres" | "acoes">("casas");
   const [casaSel, setCasaSel] = useState("campos");
   const [aberto, setAberto] = useState<string | null>(null);
   const [apresentar, setApresentar] = useState(false);
@@ -1143,7 +1191,7 @@ function Metas({ c, docs }: { c: Calc; docs: Docs }) {
           </div>
           <ol className="space-y-3 text-[15px]">
             {[
-              ["O lucro paga o bônus", `Cada casa separa ${pct(POOL_CASA, 0)} do lucro acima do orçado. O corporativo divide ${pct(POOL_CORP, 0)} do excedente das casas, e os sócios mais ${pct(POOL_SOCIO, 0)} da região deles.`],
+              ["O lucro paga o bônus", `Cada operação separa ${pct(POOL, 0)} do lucro acima do orçado, e esse é o bônus total dela. Ele é dividido pelo peso de cada pessoa: sócio ${PARTE_PADRAO.socio}, gerente ${PARTE_PADRAO.gerente}, demais líderes ${PARTE_PADRAO.demais} e corporativo ${nf(1).format(PARTE_PADRAO.corp)}.`],
               ["A nota decide quanto cada um leva", "Cada líder tem de 4 a 7 metas com pesos. No orçado a meta vale 0, na meta vale 100, e acima dela, até 120 em vendas e lucro."],
               ["Tem teto e tem prazo", `Até ${TETO_SALARIOS} salários por pessoa. Adiantamento em agosto e acerto em dezembro. Sócios recebem metade em dezembro e metade depois do balanço.`],
             ].map(([t, d], i) => (
@@ -1157,9 +1205,10 @@ function Metas({ c, docs }: { c: Calc; docs: Docs }) {
       </section>
 
       <div className="flex justify-center">
-        <Segmented value={vista} onChange={setVista} options={[["casas", "Por restaurante"], ["sim", "Simulador de bônus"], ["lideres", "Por líder"]]} />
+        <Segmented value={vista} onChange={setVista} options={[["casas", "Por restaurante"], ["sim", "Simulador de bônus"], ["lideres", "Por líder"], ["acoes", "Ações por pessoa"]]} />
       </div>
       {vista === "casas" ? <MatrizCasa c={c} docs={docs} casa={casaSel} setCasa={setCasaSel} /> : null}
+      {vista === "acoes" ? <AcoesPorPessoa docs={docs} /> : null}
       {vista === "sim" ? <Simulador c={c} docs={docs} casa={casaSel === "novos" ? "campos" : casaSel} setCasa={setCasaSel} /> : null}
       {vista === "lideres" ? (
       <>
@@ -1271,7 +1320,7 @@ function DetalheLider({ n, docs, pending, save }: { n: Nota; docs: Docs; pending
   const [material, setMaterial] = useState(false);
   const [v, setV] = useState<Record<string, string>>({});
   const abrirEdicao = () => {
-    setV({ cota: show(Math.round(n.lider.cota * 1000) / 10), salario: n.lider.salario ? show(n.lider.salario) : "", ...Object.fromEntries(n.linhas.map((x) => [x.k, show(x.peso)])) });
+    setV({ parte: show(parteDe(n.lider)), salario: n.lider.salario ? show(n.lider.salario) : "", ...Object.fromEntries(n.linhas.map((x) => [x.k, show(x.peso)])) });
     setEdit(true);
   };
   const somaPesos = n.linhas.reduce((a, x) => a + (toNum(v[x.k] ?? "") ?? 0), 0);
@@ -1306,14 +1355,14 @@ function DetalheLider({ n, docs, pending, save }: { n: Nota; docs: Docs; pending
       <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-[13px] text-[#6e6e73]">
         {edit ? (
           <>
-            <label className="flex items-center gap-2">Cota do pool (%) <input inputMode="decimal" className="w-16 rounded-[8px] bg-white px-2 py-1 text-right outline-none ring-[#0071e3] focus:ring-2" value={v.cota ?? ""} onChange={(e) => setV((o) => ({ ...o, cota: e.target.value }))} /></label>
+            <label className="flex items-center gap-2">Peso no bônus da operação <input inputMode="decimal" className="w-16 rounded-[8px] bg-white px-2 py-1 text-right outline-none ring-[#0071e3] focus:ring-2" value={v.parte ?? ""} onChange={(e) => setV((o) => ({ ...o, parte: e.target.value }))} /></label>
             <label className="flex items-center gap-2">Salário (R$) <input inputMode="decimal" className="w-28 rounded-[8px] bg-white px-2 py-1 text-right outline-none ring-[#0071e3] focus:ring-2" value={v.salario ?? ""} onChange={(e) => setV((o) => ({ ...o, salario: e.target.value }))} /></label>
             <span className={cn(Math.abs(somaPesos - 100) > 0.5 && "text-[#c93400]")}>Pesos somam {nf(0).format(somaPesos)}</span>
             <button
               className={btnCls}
               disabled={pending}
               onClick={() => {
-                const d: Row = { tipo: "lider", cota: (toNum(v.cota ?? "") ?? n.lider.cota * 100) / 100, salario: toNum(v.salario ?? "") ?? 0 };
+                const d: Row = { tipo: "lider", parte: toNum(v.parte ?? "") ?? parteDe(n.lider), salario: toNum(v.salario ?? "") ?? 0 };
                 for (const x of n.linhas) d[`peso_${x.k}`] = toNum(v[x.k] ?? "") ?? x.peso;
                 const ex: Row = { ...(docs.premissas.find((p) => p.id === `lider_${n.lider.id}`) ?? {}), ...d };
                 delete ex.id;
@@ -1326,16 +1375,16 @@ function DetalheLider({ n, docs, pending, save }: { n: Nota; docs: Docs; pending
           </>
         ) : (
           <>
-            <span>Cota do pool: {pct(n.lider.cota, 1)}</span>
+            <span>Peso no bônus da operação: {nf(1).format(parteDe(n.lider))}</span>
             <span>Pool projetado: {brl(n.pool.fc)} · na meta: {brl(n.pool.meta)}</span>
             <span>{n.teto != null ? `Teto: ${brl(n.teto)}` : "Sem salário informado, sem teto"}</span>
             {n.lider.diferido ? <span>Metade paga depois do balanço</span> : null}
-            <button className="text-[#0071e3] hover:underline" onClick={abrirEdicao}>Ajustar pesos, cota e salário</button>
+            <button className="text-[#0071e3] hover:underline" onClick={abrirEdicao}>Ajustar pesos, peso no bônus e salário</button>
             <button className="font-medium text-[#0071e3] hover:underline" onClick={() => setMaterial(true)}>Material individual</button>
           </>
         )}
       </div>
-      {material ? <MaterialLider n={n} onClose={() => setMaterial(false)} /> : null}
+      {material ? <MaterialLider n={n} docs={docs} onClose={() => setMaterial(false)} /> : null}
     </div>
   );
 }
@@ -1343,11 +1392,14 @@ function DetalheLider({ n, docs, pending, save }: { n: Nota; docs: Docs; pending
 const nomeMeta = (l: Lider, k: string) => { const esc = l.kpis.find(([x]) => x === k)?.[2]; return esc ? `${KPI[k].nome} (${esc.map((c) => NOMES[c] ?? c).join(", ")})` : KPI[k].nome; };
 
 /* ---------- Material individual (uma página por líder, só com os dados dele) ---------- */
-function MaterialLider({ n, onClose }: { n: Nota; onClose: () => void }) {
+function MaterialLider({ n, docs, onClose }: { n: Nota; docs: Docs; onClose: () => void }) {
   const l = n.lider;
-  const taxa = l.time === "casa" ? POOL_CASA : l.time === "corp" ? POOL_CORP : POOL_SOCIO;
-  const por100 = taxa * l.cota * 100000;
-  const onde = l.time === "casa" ? `do lucro acima do orçado ${l.casas.length > 1 ? "das casas " + l.casas.map((x) => NOMES[x]).join(", ") : "da " + NOMES[l.casas[0]]}` : l.time === "corp" ? "do lucro acima do orçado dos restaurantes" : "do lucro acima do orçado da sua região";
+  const lids = lideresFn(docs.premissas);
+  const ops = operacoesDe(l);
+  const fatias = ops.map((c) => [c, fatiaNaCasa(l, c, lids)] as const).filter(([, f]) => f > 0);
+  const principal = fatias[0];
+  const por100 = principal ? POOL * principal[1] * 100000 : 0;
+  const acoes = acoesDe(l, docs.premissas).itens;
   const linhas = [...n.linhas].sort((a, b) => b.peso - a.peso);
   const top = linhas[0];
   const vendas = linhas.find((x) => KPI[x.k].unid === "rs");
@@ -1375,8 +1427,8 @@ function MaterialLider({ n, onClose }: { n: Nota; onClose: () => void }) {
         <section className="mt-8">
           <h3 className="text-[13px] font-semibold uppercase tracking-[0.08em] text-[#0071e3]">Como ganhar mais</h3>
           <ul className="mt-2 space-y-2 text-[16px] leading-relaxed">
-            <li>O bônus sai de {pct(taxa, 0)} {onde}. Sua parte é {pct(l.cota, 1)} desse valor{l.diferido ? ", com metade paga depois do balanço" : ""}.</li>
-            <li>Cada <b>R$ 100 mil</b> de lucro acima do orçado vale <b>{brl(por100)}</b> para você com nota 100. Se todas as metas forem batidas, seu bônus no ano é de <b>{brl(n.bonus.meta)}</b>.</li>
+            <li>Cada operação separa {pct(POOL, 0)} do lucro acima do orçado para o bônus. Você participa de {l.time === "corp" ? "todas as operações" : fatias.map(([c]) => NOMES[c]).join(", ")}, com peso {nf(1).format(parteDe(l))}. {principal ? <>Na {NOMES[principal[0]]}, sua parte é {pct(principal[1], 1)} do bônus.</> : null}{l.diferido ? " Metade é paga depois do balanço." : ""}</li>
+            <li>Cada <b>R$ 100 mil</b> de lucro acima do orçado{principal ? ` na ${NOMES[principal[0]]}` : ""} vale <b>{brl(por100)}</b> para você com nota 100. Se todas as metas forem batidas, seu bônus no ano é de <b>{brl(n.bonus.meta)}</b>.</li>
             <li>A nota multiplica o bônus. {top ? <>A meta que mais pesa é <b>{KPI[top.k].nome}</b> ({top.peso} de 100).</> : null}{vendas ? <> Em {KPI[vendas.k].nome.toLowerCase()}, passar da meta leva a nota até 120, ou seja, até 20% a mais de bônus.</> : null}</li>
             <li>Abaixo do orçado ninguém recebe, por melhor que seja a nota.{n.teto != null ? ` O teto é de ${TETO_SALARIOS} salários (${brl(n.teto)}).` : ` O teto é de ${TETO_SALARIOS} salários.`}</li>
           </ul>
@@ -1405,6 +1457,14 @@ function MaterialLider({ n, onClose }: { n: Nota; onClose: () => void }) {
           <h3 className="text-[13px] font-semibold uppercase tracking-[0.08em] text-[#0071e3]">O que se espera de você no dia a dia</h3>
           <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[16px] leading-relaxed">
             {diaADia(l).map((t) => <li key={t}>{t}</li>)}
+          </ul>
+        </section>
+
+        <section className="mt-8">
+          <h3 className="text-[13px] font-semibold uppercase tracking-[0.08em] text-[#0071e3]">Ações desejáveis</h3>
+          <p className="mt-1 text-[13px] text-[#86868b]">Recomendações e ideias para buscar no ano. Não entram na nota.</p>
+          <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[16px] leading-relaxed">
+            {acoes.map((t) => <li key={t}>{t}</li>)}
           </ul>
         </section>
       </div>

@@ -43,12 +43,15 @@ it("tela da gestão renderiza todas as abas sem erro", async () => {
   const cel = div.querySelector("input[aria-label='Peso de Felipe em Faturamento']") as HTMLInputElement;
   const iset = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
   const { saveGestaoDoc } = await import("@/actions/gestao");
-  await act(async () => { iset.call(cel, "20"); cel.dispatchEvent(new Event("input", { bubbles: true })); cel.focus(); cel.blur(); });
+  await act(async () => { iset.call(cel, "25"); cel.dispatchEvent(new Event("input", { bubbles: true })); cel.focus(); cel.blur(); });
   const ult = (saveGestaoDoc as any).mock.calls.at(-1);
   out.push("EDIT: " + JSON.stringify(ult));
-  expect(JSON.stringify(ult)).toContain("fat:20");
+  expect(JSON.stringify(ult)).toContain("fat:25");
   out.push("MATRIZ EDIT: " + div.textContent!.slice(0, 4000));
   await act(async () => ed.click());
+  await click("Ações por pessoa"); out.push("ACOES: " + div.textContent!.slice(0, 3000));
+  expect(div.textContent).toContain("Ações por pessoa");
+  await click("Por restaurante");
   await click("Novos negócios"); out.push("NOVOS: " + div.textContent!.slice(0, 3000));
   await click("Simulador de bônus"); await click("Eventos SP"); out.push("SIMSP: " + div.textContent!.slice(0, 3000));
   await click("Por restaurante"); await click("Mercearia Campos");

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, Maximize2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Empresa } from "@/lib/gestao/calc";
-import { KPI, LIDERES, POOL_CASA, POOL_CORP, POOL_SOCIO, TETO_SALARIOS, type KpiPeso, type Nota } from "@/lib/gestao/metas";
+import { KPI, LIDERES, PARTE_PADRAO, POOL, TETO_SALARIOS, fatiaNaCasa, type KpiPeso, type Nota } from "@/lib/gestao/metas";
 
 const nf = (d: number) => new Intl.NumberFormat("pt-BR", { maximumFractionDigits: d, minimumFractionDigits: d });
 function brl(v: number) {
@@ -53,7 +53,9 @@ export function Apresentacao({ notas, views, onClose }: { notas: Nota[]; views: 
   const llMeta = CASAS.reduce((a, [c]) => a + (views[c] ? soma(views[c].der.ll.meta) : 0), 0);
   const total = notas.reduce((a, n) => a + n.bonus.meta, 0);
   const porTime = (t: string) => notas.filter((n) => n.lider.time === t).reduce((a, n) => a + n.bonus.meta, 0);
-  const campos = exc("campos"), poolCampos = POOL_CASA * campos, michel = LIDERES.find((l) => l.id === "michel")!;
+  const lids = notas.map((n) => n.lider);
+  const L = (id: string) => lids.find((l) => l.id === id) ?? LIDERES.find((l) => l.id === id)!;
+  const campos = exc("campos"), poolCampos = POOL * campos, fatiaMichel = fatiaNaCasa(L("michel"), "campos", lids);
   const notaEx = 90;
 
   const slides: React.ReactNode[] = [
@@ -88,7 +90,7 @@ export function Apresentacao({ notas, views, onClose }: { notas: Nota[]; views: 
           ["Lucro da casa", "o que a casa realmente ganhou no ano"],
           ["menos o orçado", "o compromisso que já estava no plano"],
           ["= excedente", "o lucro a mais que o time criou"],
-          [`${pc(POOL_CASA)} vira bônus`, "dividido entre os líderes da casa"],
+          [`${pc(POOL)} vira bônus`, "dividido entre sócios, líderes e corporativo"],
         ].map(([t, d], k) => (
           <div key={t} className={cn("flex-1 rounded-[20px] p-5", k === 3 ? "bg-[#2997ff] text-white" : "bg-white/10")}>
             <div className="text-[22px] font-semibold">{t}</div>
@@ -135,7 +137,7 @@ export function Apresentacao({ notas, views, onClose }: { notas: Nota[]; views: 
 
     <Slide key="corp">
       <Olho>5 · O time que sustenta as casas</Olho>
-      <h2 className="text-[36px] font-semibold tracking-[-0.02em] sm:text-[44px]">Corporativo: {pc(POOL_CORP)} do excedente de todas as casas.</h2>
+      <h2 className="text-[36px] font-semibold tracking-[-0.02em] sm:text-[44px]">Corporativo: entra no bônus de todas as operações.</h2>
       <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         {CORP.map((l) => (
           <div key={l.id} className="rounded-[24px] bg-white p-5">
@@ -175,9 +177,9 @@ export function Apresentacao({ notas, views, onClose }: { notas: Nota[]; views: 
       <div className="mt-10 grid max-w-5xl gap-4 sm:grid-cols-4">
         {[
           ["Excedente da casa", brl(campos), "lucro acima do orçado"],
-          [`Bônus da casa (${pc(POOL_CASA)})`, brl(poolCampos), "para os líderes da casa"],
-          [`Parte de um maître (${nf(1).format(michel.cota * 100)}%)`, brl(poolCampos * michel.cota), "a cota dele no bônus"],
-          [`Com nota ${notaEx}`, brl(poolCampos * michel.cota * (notaEx / 100)), "o que ele recebe no ano"],
+          [`Bônus da casa (${pc(POOL)})`, brl(poolCampos), "para todos que participam da casa"],
+          [`Parte de um maître (${nf(1).format(fatiaMichel * 100)}%)`, brl(poolCampos * fatiaMichel), "pelo peso dele na casa"],
+          [`Com nota ${notaEx}`, brl(poolCampos * fatiaMichel * (notaEx / 100)), "o que ele recebe no ano"],
         ].map(([t, v, d], k) => (
           <div key={t} className={cn("rounded-[24px] p-6", k === 3 ? "bg-[#34c759] text-white" : "bg-white")}>
             <div className={cn("text-[14px]", k === 3 ? "text-white/85" : "text-[#86868b]")}>{t}</div>
@@ -186,24 +188,24 @@ export function Apresentacao({ notas, views, onClose }: { notas: Nota[]; views: 
           </div>
         ))}
       </div>
-      <p className="mt-8 max-w-3xl text-[18px] text-[#6e6e73]">Divisão na casa: metria 45%, cozinha 45%, compras e estoque 10%. Quem divide o papel com outra pessoa divide a cota.</p>
+      <p className="mt-8 max-w-3xl text-[18px] text-[#6e6e73]">Divisão por peso em cada operação: sócio {nf(0).format(PARTE_PADRAO.socio)}, gerente {nf(0).format(PARTE_PADRAO.gerente)}, demais líderes {nf(0).format(PARTE_PADRAO.demais)} e corporativo {nf(1).format(PARTE_PADRAO.corp)}. A parte de cada um é o peso dele dividido pela soma dos pesos da casa.</p>
     </Slide>,
 
     <Slide key="socios" escuro>
       <Olho escuro>8 · Sócios</Olho>
-      <Titulo>Sócio ganha pelo excedente<br />da região, com metade adiada.</Titulo>
+      <Titulo>Sócio tem o maior peso no bônus<br />da região, com metade adiada.</Titulo>
       <div className="mt-10 grid max-w-5xl gap-4 sm:grid-cols-2">
         <div className="rounded-[24px] bg-white/10 p-6">
-          <div className="text-[22px] font-semibold">Felipe e Bruno, donos de Campos juntos</div>
-          <p className="mt-2 text-[16px] text-white/70">Metade da nota é o lucro de Campos inteiro, igual para os dois: ninguém empurra problema para o outro. A outra metade puxa cada um para o que faz melhor.</p>
+          <div className="text-[22px] font-semibold">Felipe e Bruno, cada um dono de casas</div>
+          <p className="mt-2 text-[16px] text-white/70">Felipe é dono da Mercearia Campos; Bruno de Mamma Gorda, Bam Bam e Eventos Campos. Os dois têm peso de sócio nas quatro operações de Campos: quando o grupo vai bem, os dois ganham.</p>
           <div className="mt-5 grid grid-cols-2 gap-6">
-            <div><div className="mb-2 text-[15px] text-white/60">Felipe · vendas</div><Pesos escuro kpis={LIDERES.find((l) => l.id === "felipe")!.kpis} /></div>
-            <div><div className="mb-2 text-[15px] text-white/60">Bruno · custos</div><Pesos escuro kpis={LIDERES.find((l) => l.id === "bruno")!.kpis} /></div>
+            <div><div className="mb-2 text-[15px] text-white/60">Felipe · vendas</div><Pesos escuro kpis={L("felipe").kpis} /></div>
+            <div><div className="mb-2 text-[15px] text-white/60">Bruno · custos</div><Pesos escuro kpis={L("bruno").kpis} /></div>
           </div>
         </div>
         <div className="rounded-[24px] bg-white/10 p-6">
           <div className="text-[22px] font-semibold">Luiz em São Paulo, João em Búzios</div>
-          <p className="mt-2 text-[16px] text-white/70">Lucro 50, faturamento 25, prime cost 15 e NPS 10. Os sócios dividem mais {pc(POOL_SOCIO)} do excedente da região deles.</p>
+          <p className="mt-2 text-[16px] text-white/70">Lucro 40, faturamento 20, prime cost 15, receitas acessórias 15 e NPS 10. Peso de sócio no bônus de cada operação da região.</p>
           <p className="mt-6 text-[16px] text-white/70">Metade é paga em dezembro. A outra metade vem depois do balanço, se o resultado se confirmar.</p>
         </div>
       </div>

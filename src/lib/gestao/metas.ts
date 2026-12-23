@@ -50,7 +50,7 @@ export const KPI: Record<string, KpiDef> = Object.fromEntries(KPIS.map((k) => [k
 
 /** Meta, peso e, se a meta vale só para parte das casas da pessoa, quais casas. */
 export type KpiPeso = [string, number] | [string, number, string[]];
-export type Lider = { id: string; nome: string; papel: string; time: "casa" | "corp" | "socio"; casas: string[]; cota: number; kpis: KpiPeso[]; diferido?: number };
+export type Lider = { id: string; nome: string; papel: string; time: "casa" | "corp" | "socio"; casas: string[]; cota: number; kpis: KpiPeso[]; diferido?: number; parte?: number };
 /** Casas em que a meta é medida para a pessoa. */
 export const escopoDe = (l: Lider, k: string) => (l.kpis.find(([x]) => x === k)?.[2] as string[] | undefined) ?? l.casas;
 
@@ -89,11 +89,11 @@ export const LIDERES: Lider[] = [
   { id: "luciano", nome: "Luciano", papel: "Metria", time: "casa", casas: ["nami"], cota: 0.5, kpis: METRIA },
   { id: "mauro", nome: "Mauro", papel: "Chef", time: "casa", casas: ["nami"], cota: 0.5, kpis: CHEF },
   // Corporativo (pool do grupo)
-  { id: "deise", nome: "Deise", papel: "Financeiro", time: "corp", casas: [], cota: 0.25, kpis: [["lucro", 35], ["painel_d5", 30], ["desp", 20], ["fat", 15]] },
-  { id: "rosiane", nome: "Rosiane", papel: "Fiscal", time: "corp", casas: [], cota: 0.25, kpis: [["imp", 70], ["obrig", 30]] },
+  { id: "deise", nome: "Deise", papel: "Financeiro", time: "corp", casas: [], cota: 0.25, kpis: [["lucro", 50], ["prime", 25], ["fat", 25]] },
+  { id: "rosiane", nome: "Rosiane", papel: "Fiscal", time: "corp", casas: [], cota: 0.25, kpis: [["imp", 70], ["lucro", 30]] },
   { id: "marilia", nome: "Marilia", papel: "RH", time: "corp", casas: [], cota: 0.2, kpis: [["quadro", 25], ["cmo", 25], ["extras", 20], ["dobras", 15], ["rescisoes", 15]] },
-  { id: "wesley", nome: "Wesley", papel: "BI e tecnologia", time: "corp", casas: [], cota: 0.15, kpis: [["painel_d5", 30], ["ficha", 25], ["acur", 25], ["fat", 20]] },
-  { id: "isabela", nome: "Isabela", papel: "Marketing", time: "corp", casas: [], cota: 0.15, kpis: [["fat", 40], ["nps", 25], ["ch_receita", 20], ["r_ambiente", 15]] },
+  { id: "wesley", nome: "Wesley", papel: "BI e tecnologia", time: "corp", casas: [], cota: 0.15, kpis: [["ficha", 35], ["acur", 35], ["fat", 30]] },
+  { id: "isabela", nome: "Isabela", papel: "Marketing", time: "corp", casas: [], cota: 0.15, kpis: [["fat", 45], ["nps", 30], ["r_ambiente", 25]] },
   // Sócios (pool extra da região, metade diferida)
   { id: "luiz", nome: "Luiz", papel: "Sócio, São Paulo", time: "socio", casas: ["amauri", "casa_amauri"], cota: 1, kpis: SOCIO, diferido: 0.5 },
   { id: "joao", nome: "João", papel: "Sócio, Búzios", time: "socio", casas: ["nami"], cota: 1, kpis: SOCIO, diferido: 0.5 },
@@ -104,9 +104,9 @@ export const LIDERES: Lider[] = [
 /** As três formas de dividir Campos entre Felipe e Bruno. */
 export const OPCOES_CAMPOS: { k: "A" | "B" | "C" | "D"; nome: string; resumo: string; felipe: Partial<Lider>; bruno: Partial<Lider> }[] = [
   {
-    k: "D", nome: "Dono por casa, metas da região", resumo: "Felipe é dono do resultado da Mercearia Campos; Bruno de Mamma, Bam Bam, Campos Hall e Catering. Nas casas todas, Felipe responde por vendas, experiência, rescisões e quadro, e Bruno por qualidade, eficiência e custo. Parte da nota dos dois vem do lucro do grupo Campos, e o pool é a região dividida meio a meio.",
-    felipe: { casas: CAMPOS_REGIAO, cota: 0.5, kpis: [["lucro", 30, ["campos"]], ["lucro_regiao", 15], ["fat", 15], ["nps", 10], ["acess", 5], ["r_servico", 5], ["garcom_venda", 5], ["garcom_nps", 5], ["rescisoes", 5], ["quadro", 5]] },
-    bruno: { casas: CAMPOS_REGIAO, cota: 0.5, kpis: [["lucro", 25, ["mamma", "bambam", "catering"]], ["lucro_regiao", 15], ["prime", 20], ["desp", 10], ["r_comida", 10], ["nutri", 5], ["acur", 5], ["ch_receita", 5], ["ch_margem", 5]] },
+    k: "D", nome: "Dono por casa, metas da região", resumo: "Felipe é dono do resultado da Mercearia Campos; Bruno de Mamma, Bam Bam, Campos Hall e Catering. Nas casas todas, Felipe responde por vendas, experiência, rescisões e quadro, e Bruno por qualidade, eficiência e custo. Os dois têm peso de sócio no bônus das quatro operações de Campos, então ganham juntos quando o grupo vai bem.",
+    felipe: { casas: CAMPOS_REGIAO, cota: 0.5, kpis: [["lucro", 30, ["campos"]], ["fat", 20], ["nps", 15], ["acess", 10], ["r_servico", 10], ["rescisoes", 10], ["quadro", 5]] },
+    bruno: { casas: CAMPOS_REGIAO, cota: 0.5, kpis: [["lucro", 35, ["mamma", "bambam", "catering"]], ["prime", 25], ["r_comida", 15], ["nutri", 10], ["acur", 10], ["cmo", 5]] },
   },
   {
     k: "C", nome: "Donos juntos, com pesos", resumo: "Metade da nota é o lucro de Campos, igual para os dois. A outra metade puxa Felipe para vendas e Bruno para custos. O pool é dividido meio a meio.",
@@ -125,9 +125,25 @@ export const OPCOES_CAMPOS: { k: "A" | "B" | "C" | "D"; nome: string; resumo: st
   },
 ];
 
-export const POOL_CASA = 0.15; // Erich: 15% do lucro acima do orçado
-export const POOL_CORP = 0.05; // corporativo: 5% do excedente dos restaurantes (recomendação de 18/12)
-export const POOL_SOCIO = 0.1; // sócios: 10% extra do excedente da região, metade diferida
+// Erich (23/12): 20% do lucro acima do orçado de cada operação forma o pool total, que paga todos os que participam dela
+export const POOL = 0.2;
+/** Peso de cada pessoa no pool de cada operação de que participa (sugestão de 23/12, editável). */
+export const PARTE_PADRAO = { socio: 3, gerente: 2, demais: 1, corp: 0.5 };
+export const parteDe = (l: Lider) => l.parte ?? (l.time === "socio" ? PARTE_PADRAO.socio : l.time === "corp" ? PARTE_PADRAO.corp : /^metria/i.test(l.papel) ? PARTE_PADRAO.gerente : PARTE_PADRAO.demais);
+// metas que saíram do quadro (Erich, 23/12)
+export const REMOVIDAS = ["estrutura", "fixas", "desp", "lucro_regiao", "garcom_venda", "garcom_nps", "painel_d5", "obrig", "ch_eventos", "ch_ocup", "ch_ticket", "ch_vazios", "ch_energia", "ch_top3", "ch_publico", "ch_merc", "ch_margem", "ch_receita"];
+/** Tira as metas que saíram e reescala as que ficam para somarem o mesmo total. */
+function semRemovidas(ks: KpiPeso[]): KpiPeso[] {
+  const fica = ks.filter(([k]) => !REMOVIDAS.includes(k));
+  if (fica.length === ks.length || !fica.length) return fica;
+  const tot0 = ks.reduce((a, t) => a + t[1], 0), tot1 = fica.reduce((a, t) => a + t[1], 0);
+  const out = fica.map((t) => { const p = Math.round((t[1] * tot0) / tot1 / 5) * 5 || 5; return (t[2] ? [t[0], p, t[2]] : [t[0], p]) as KpiPeso; });
+  const dif = tot0 - out.reduce((a, t) => a + t[1], 0);
+  out[0] = (out[0][2] ? [out[0][0], out[0][1] + dif, out[0][2]] : [out[0][0], out[0][1] + dif]) as KpiPeso;
+  return out;
+}
+/** Operações de que a pessoa participa no pool: corporativo em todas. */
+export const operacoesDe = (l: Lider) => (l.time === "corp" ? RESTAURANTES : l.casas);
 export const TETO_SALARIOS = 3;
 const RESTAURANTES = ["campos", "amauri", "mamma", "nami", "bambam", "casa_amauri", "catering"];
 
@@ -144,7 +160,7 @@ export function lideresFn(prem: R[]): (Lider & { salario: number })[] {
       if (typeof o.kpis === "string" && o.kpis.trim()) x = { ...x, kpis: textoParaKpis(o.kpis) };
       x = { ...x, cota: typeof o.cota === "number" ? o.cota : x.cota, kpis: x.kpis.map((t) => [t[0], typeof o[`peso_${t[0]}`] === "number" ? o[`peso_${t[0]}`] : t[1], ...(t[2] ? [t[2]] : [])] as KpiPeso) };
     }
-    return { ...x, salario: Number(o?.salario ?? 0) || 0 };
+    return { ...x, kpis: semRemovidas(x.kpis), parte: typeof o?.parte === "number" ? o.parte : x.parte, salario: Number(o?.salario ?? 0) || 0 };
   });
 }
 
@@ -246,16 +262,19 @@ export function pontos(k: string, v: { meta: number | null; piso: number | null;
 
 export type Nota = { lider: Lider & { salario: number }; linhas: { k: string; peso: number; meta: number | null; piso: number | null; real: number | null; pts: number | null; meses: number }[]; nota: number | null; medido: number; pool: Record<Cen, number>; bonus: Record<Cen, number>; teto: number | null };
 
-/** Pool de cada líder (antes da nota): excedente de lucro das casas dele vezes a cota. */
-function poolDe(l: Lider, views: Record<string, Empresa>, cen: Cen): number {
-  const exc = (cs: string[]) => cs.reduce((a, c) => { const e = views[c]; return e ? a + Math.max(0, tot(e.der.ll[cen]) - tot(e.der.ll.orc)) : a; }, 0);
-  if (l.time === "casa") return POOL_CASA * l.cota * exc(l.casas);
-  if (l.time === "corp") {
-    const es = RESTAURANTES.map((c) => views[c]).filter(Boolean);
-    return POOL_CORP * l.cota * Math.max(0, es.reduce((a, e) => a + tot(e.der.ll[cen]) - tot(e.der.ll.orc), 0));
-  }
-  const es = l.casas.map((c) => views[c]).filter(Boolean);
-  return POOL_SOCIO * l.cota * Math.max(0, es.reduce((a, e) => a + tot(e.der.ll[cen]) - tot(e.der.ll.orc), 0));
+/** Parte da pessoa no pool de uma operação: peso dela ÷ soma dos pesos de quem participa. */
+export function fatiaNaCasa(l: Lider, casa: string, lideres: Lider[]): number {
+  if (!operacoesDe(l).includes(casa)) return 0;
+  const soma = lideres.filter((x) => operacoesDe(x).includes(casa)).reduce((a, x) => a + parteDe(x), 0);
+  return soma ? parteDe(l) / soma : 0;
+}
+
+/** Pool de cada líder (antes da nota): soma, em cada operação dele, de 15% do excedente vezes a fatia dele. */
+function poolDe(l: Lider, lideres: Lider[], views: Record<string, Empresa>, cen: Cen): number {
+  return operacoesDe(l).reduce((a, c) => {
+    const e = views[c];
+    return e ? a + POOL * Math.max(0, tot(e.der.ll[cen]) - tot(e.der.ll.orc)) * fatiaNaCasa(l, c, lideres) : a;
+  }, 0);
 }
 
 export function notasFn(lideres: (Lider & { salario: number })[], views: Record<string, Empresa>, bi: R, kpiReal: R[]): Nota[] {
@@ -268,7 +287,7 @@ export function notasFn(lideres: (Lider & { salario: number })[], views: Record<
     const pesoT = linhas.reduce((a, x) => a + x.peso, 0);
     const pesoM = med.reduce((a, x) => a + x.peso, 0);
     const nota = pesoM ? med.reduce((a, x) => a + x.peso * (x.pts as number), 0) / pesoM : null;
-    const pool = { fc: poolDe(l, views, "fc"), meta: poolDe(l, views, "meta") };
+    const pool = { fc: poolDe(l, lideres, views, "fc"), meta: poolDe(l, lideres, views, "meta") };
     const teto = l.salario > 0 ? TETO_SALARIOS * l.salario : null;
     const lim = (v: number) => (teto != null ? Math.min(teto, v) : v);
     const bonus = { fc: lim(pool.fc * Math.min(1.2, (nota ?? 0) / 100)), meta: lim(pool.meta) };
@@ -298,8 +317,7 @@ export function simularFn(casa: string, caminho: number, pts: Record<string, num
       const ks = l.kpis.filter(([k, , esc]) => !(esc && k === "lucro" && !esc.includes(casa)));
       const pesoT = ks.reduce((a, [, p]) => a + p, 0) || 1;
       const nota = ks.reduce((a, [k, p]) => a + p * ponto(k), 0) / pesoT;
-      const taxa = l.time === "casa" ? POOL_CASA : l.time === "corp" ? POOL_CORP : POOL_SOCIO;
-      const pool = taxa * l.cota * excedente;
+      const pool = POOL * excedente * fatiaNaCasa(l, casa, lideres);
       const teto = l.salario > 0 ? TETO_SALARIOS * l.salario : null;
       const b = pool * Math.min(1.2, nota / 100);
       return { lider: l, nota, pool, bonus: teto != null ? Math.min(teto, b) : b, teto };
