@@ -10,8 +10,8 @@ import { toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import metasBi from "@/lib/gestao/metas_bi.json";
 import { Apresentacao } from "./apresentacao";
-import { ACOES_EXTRA, DESAFIO, acoesDe, diaADia, frequencia } from "@/lib/gestao/material";
-import { CAMPOS_REGIAO, EH_EVENTO, KPI, KPIS, OPCOES_CAMPOS, kpisParaTexto, type KpiPeso, PARTE_PADRAO, POOL, REMOVIDAS, TETO_SALARIOS, fatiaNaCasa, operacoesDe, parteDe, travaCfgDe, REGIOES, regiaoDe, kpiValor, lideresFn, notasFn, simularFn, type Lider, type Nota } from "@/lib/gestao/metas";
+import { ACOES_EXTRA, DESAFIO, EXPLICA, acoesDe, diaADia, frequencia } from "@/lib/gestao/material";
+import { CAMPOS_REGIAO, EH_EVENTO, KPI, KPIS, OPCOES_CAMPOS, kpisParaTexto, type KpiPeso, PARTE_PADRAO, POOL, REMOVIDAS, TETO_SALARIOS, fatiaNaCasa, operacoesDe, parteDe, textoParaKpis, travaCfgDe, REGIOES, regiaoDe, kpiValor, lideresFn, notasFn, simularFn, type Lider, type Nota } from "@/lib/gestao/metas";
 import {
   BONUS_PCT, CAT_NOME, CATS, CUSTO, DRE, MESES, UNIDADES, bonusFn, desviosFn, importarFn, inicParaMovs, iso, modeloFn, mondayOf, movsParaInic, pedeComentario,
   planoSemDividaFn, ponteSaldo, semanasFn, serie, somarFn, statusFn, total, ultimoFechado, type Cen, type Empresa, type Lacuna, type Movs,
@@ -1335,6 +1335,15 @@ function Metas({ c, docs }: { c: Calc; docs: Docs }) {
 function DetalheLider({ n, docs, pending, save }: { n: Nota; docs: Docs; pending: boolean; save: (c: string, id: string, d: Row, ok?: () => void) => void }) {
   const [edit, setEdit] = useState(false);
   const [material, setMaterial] = useState(false);
+  const [conversa, setConversa] = useState(false);
+  const prop = docs.premissas.find((p) => p.id === `lider_${n.lider.id}`);
+  const proposta = typeof prop?.proposta === "string" && prop.proposta ? textoParaKpis(prop.proposta) : null;
+  const decidirProposta = (aceitar: boolean) => {
+    const ex: Row = { ...(prop ?? {}), tipo: "lider" };
+    if (aceitar && proposta) { ex.kpis = prop!.proposta; for (const key of Object.keys(ex)) if (key.startsWith("peso_")) delete ex[key]; }
+    delete ex.proposta; delete ex.proposta_obs; delete ex.proposta_em; delete ex.id;
+    save("premissas", `lider_${n.lider.id}`, ex);
+  };
   const [v, setV] = useState<Record<string, string>>({});
   const abrirEdicao = () => {
     setV({ parte: show(parteDe(n.lider)), salario: n.lider.salario ? show(n.lider.salario) : "", ...Object.fromEntries(n.linhas.map((x) => [x.k, show(x.peso)])) });
@@ -1398,15 +1407,127 @@ function DetalheLider({ n, docs, pending, save }: { n: Nota; docs: Docs; pending
             {n.lider.diferido ? <span>Metade paga depois do balanço</span> : null}
             <button className="text-[#0071e3] hover:underline" onClick={abrirEdicao}>Ajustar pesos, peso no bônus e salário</button>
             <button className="font-medium text-[#0071e3] hover:underline" onClick={() => setMaterial(true)}>Material individual</button>
+            <button className="font-medium text-[#0071e3] hover:underline" onClick={() => setConversa(true)}>Conversa e calibragem</button>
           </>
         )}
       </div>
+      {proposta ? (
+        <div className="mt-3 rounded-[12px] bg-white p-3 text-[13px]">
+          <div className="font-semibold">Pesos propostos por {n.lider.nome}{prop?.proposta_em ? ` em ${String(prop.proposta_em)}` : ""}: ainda não valem no bônus</div>
+          <div className="mt-1 grid gap-x-6 sm:grid-cols-2">
+            {n.linhas.map((x) => { const p = proposta.find(([k]) => k === x.k)?.[1] ?? 0; return <div key={x.k} className="flex justify-between gap-2"><span>{nomeMeta(n.lider, x.k)}</span><span className="tabular-nums">sugerido {x.peso} · proposto <b className={cn(p !== x.peso && "text-[#0071e3]")}>{p}</b></span></div>; })}
+          </div>
+          {prop?.proposta_obs ? <p className="mt-2 text-[#6e6e73]">“{String(prop.proposta_obs)}”</p> : null}
+          <div className="mt-2 flex gap-4"><button className={btnCls} disabled={pending} onClick={() => decidirProposta(true)}>Aceitar os pesos propostos</button><button className="text-[#0071e3]" disabled={pending} onClick={() => decidirProposta(false)}>Manter os sugeridos</button></div>
+        </div>
+      ) : null}
       {material ? <MaterialLider n={n} docs={docs} onClose={() => setMaterial(false)} /> : null}
+      {conversa ? <Conversa n={n} docs={docs} onClose={() => setConversa(false)} /> : null}
     </div>
   );
 }
 
 const nomeMeta = (l: Lider, k: string) => { const esc = l.kpis.find(([x]) => x === k)?.[2]; return esc ? `${KPI[k].nome} (${esc.map((c) => NOMES[c] ?? c).join(", ")})` : KPI[k].nome; };
+
+/* ---------- Conversa individual: desafio, metas sugeridas e calibragem dos pesos pela própria pessoa ---------- */
+// Feita na tela do Erich (o painel é só de admins). Não mostra caixa nem dados de outras pessoas.
+// Bônus em reais e lucro da casa ficam ocultos até o Erich ligar.
+function Conversa({ n, docs, onClose }: { n: Nota; docs: Docs; onClose: () => void }) {
+  const l = n.lider;
+  const { save, pending } = useSave();
+  const [passo, setPasso] = useState(0);
+  const [verBonus, setVerBonus] = useState(false);
+  const [verLucro, setVerLucro] = useState(false);
+  const [pesos, setPesos] = useState<Record<string, number>>(() => Object.fromEntries(n.linhas.map((x) => [x.k, x.peso])));
+  const [obs, setObs] = useState("");
+  const [salvo, setSalvo] = useState(false);
+  const linhas = [...n.linhas].sort((a, b) => b.peso - a.peso);
+  const soma = Object.values(pesos).reduce((a, v) => a + v, 0);
+  const acoes = acoesDe(l, docs.premissas).itens.map((t) => t.replace(/ · (COMEX 22\/12|sugestão)$/, ""));
+  const ehLucro = (k: string) => k === "lucro" || k === "margem";
+  const valor = (k: string, v: number | null, alvo?: boolean) => (ehLucro(k) && !verLucro ? (alvo ? "acima do orçado" : "o orçado da casa") : fmtKpi(k, v));
+  const salvar = () => {
+    const ks: KpiPeso[] = l.kpis.map((t) => (t[2] ? [t[0], pesos[t[0]] ?? 0, t[2]] : [t[0], pesos[t[0]] ?? 0]) as KpiPeso).filter((t) => t[1] > 0);
+    const ex: Row = { ...(docs.premissas.find((p) => p.id === `lider_${l.id}`) ?? {}), tipo: "lider", proposta: kpisParaTexto(ks), proposta_obs: obs, proposta_em: new Date().toLocaleDateString("pt-BR") };
+    delete ex.id;
+    save("premissas", `lider_${l.id}`, ex, () => setSalvo(true));
+  };
+  const passos = ["Seu desafio", "Suas metas", "Calibragem", "Ações desejáveis"];
+  return (
+    <div role="dialog" aria-label={`Conversa com ${l.nome}`} className="fixed inset-0 z-50 flex flex-col bg-[#f5f5f7] text-[#1d1d1f]">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e8e8ed] bg-white px-6 py-3">
+        <div className="text-[15px] font-semibold">{l.nome} · {l.papel}{l.casas.length ? ` · ${l.casas.filter((x) => NOMES[x]).map((x) => NOMES[x]).join(", ")}` : ""}</div>
+        <div className="flex flex-wrap items-center gap-4 text-[13px] text-[#6e6e73]">
+          <label className="inline-flex items-center gap-2"><input type="checkbox" checked={verBonus} onChange={(e) => setVerBonus(e.target.checked)} className="size-4 accent-[#0071e3]" /> Mostrar bônus em R$</label>
+          <label className="inline-flex items-center gap-2"><input type="checkbox" checked={verLucro} onChange={(e) => setVerLucro(e.target.checked)} className="size-4 accent-[#0071e3]" /> Mostrar lucro da casa</label>
+          <button onClick={onClose} aria-label="Fechar" className="h-9 rounded-full bg-[#f5f5f7] px-4 text-[14px] text-[#1d1d1f]">Fechar</button>
+        </div>
+      </div>
+      <div className="flex gap-2 px-6 pt-4">
+        {passos.map((t, i) => <button key={t} onClick={() => setPasso(i)} className={cn("rounded-full px-3 py-1 text-[13px]", passo === i ? "bg-[#1d1d1f] text-white" : "bg-white text-[#6e6e73]")}>{i + 1}. {t}</button>)}
+      </div>
+      <div className="flex-1 overflow-y-auto px-6 py-8">
+        <div className="mx-auto max-w-3xl">
+          {passo === 0 ? (
+            <>
+              <div className="text-[14px] font-semibold uppercase tracking-[0.08em] text-[#0071e3]">O que vamos te desafiar em 2027</div>
+              <h2 className="mt-3 text-[34px] font-semibold leading-tight tracking-[-0.02em] sm:text-[44px]">{l.nome}, este é o seu ano.</h2>
+              <p className="mt-6 text-[22px] leading-relaxed">{DESAFIO[l.id] ?? "A definir na calibração."}</p>
+              <ul className="mt-8 list-disc space-y-2 pl-5 text-[17px] text-[#424245]">{diaADia(l).map((t) => <li key={t}>{t}</li>)}</ul>
+            </>
+          ) : null}
+          {passo === 1 ? (
+            <>
+              <div className="text-[14px] font-semibold uppercase tracking-[0.08em] text-[#0071e3]">Suas metas sugeridas</div>
+              <p className="mt-3 text-[17px] text-[#424245]">Cada meta tem um piso, que vale 0 ponto, e um alvo, que vale 100. A sua nota é a média das metas, pelo peso de cada uma. {verBonus ? `Com tudo no alvo, o seu bônus no ano é de ${brl(n.bonus.meta)}.` : "O bônus só existe quando a casa passa do orçado, e a nota diz quanto dele é seu."}</p>
+              <div className="mt-6 space-y-3">
+                {linhas.map((x) => (
+                  <div key={x.k} className="rounded-[18px] bg-white p-5">
+                    <div className="flex items-baseline justify-between gap-3"><div className="text-[19px] font-semibold">{nomeMeta(l, x.k)}</div><div className="text-[14px] text-[#86868b]">peso sugerido <b className="text-[#1d1d1f]">{x.peso}</b></div></div>
+                    {EXPLICA[x.k] ? <p className="mt-1 text-[15px] text-[#6e6e73]">{EXPLICA[x.k]}</p> : null}
+                    <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-[15px] tabular-nums"><span>Piso: {valor(x.k, x.piso)}</span><span>Alvo: <b>{valor(x.k, x.meta, true)}</b></span><span className="text-[#86868b]">{frequencia(x.k)}</span></div>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : null}
+          {passo === 2 ? (
+            <>
+              <div className="text-[14px] font-semibold uppercase tracking-[0.08em] text-[#0071e3]">Calibragem</div>
+              <h2 className="mt-3 text-[30px] font-semibold leading-tight tracking-[-0.02em]">Onde você acha que contribui mais?</h2>
+              <p className="mt-3 text-[17px] text-[#424245]">Distribua 100 pontos entre as suas metas. Mais pontos na meta em que você mais faz diferença. É uma proposta: o Erich avalia antes de valer.</p>
+              <div className="mt-6 space-y-3">
+                {linhas.map((x) => (
+                  <label key={x.k} className="block rounded-[18px] bg-white p-4">
+                    <div className="flex items-baseline justify-between gap-3 text-[16px]"><span className="font-medium">{nomeMeta(l, x.k)}</span><span className="tabular-nums"><span className="text-[13px] text-[#86868b]">sugerido {x.peso} · </span><b className="text-[20px]">{pesos[x.k] ?? 0}</b></span></div>
+                    <input type="range" min={0} max={60} step={5} value={pesos[x.k] ?? 0} aria-label={`Peso de ${KPI[x.k].nome}`} onChange={(e) => { setSalvo(false); setPesos((o) => ({ ...o, [x.k]: Number(e.target.value) })); }} className="mt-2 w-full accent-[#0071e3]" />
+                  </label>
+                ))}
+              </div>
+              <div className={cn("mt-4 text-[18px] font-semibold", soma === 100 ? "text-[#248a3d]" : "text-[#c93400]")}>{soma === 100 ? "Soma 100. Pronto." : `Soma ${soma}: ${soma > 100 ? "tire" : "faltam"} ${Math.abs(100 - soma)} pontos.`}</div>
+              <textarea aria-label="Comentário" value={obs} onChange={(e) => { setSalvo(false); setObs(e.target.value); }} rows={3} placeholder="Por que esses pesos? (opcional)" className="mt-4 w-full rounded-[14px] bg-white p-3 text-[15px] outline-none ring-[#0071e3] focus:ring-2" />
+              <div className="mt-3 flex items-center gap-4">
+                <button className={btnCls} disabled={pending || soma !== 100} onClick={salvar}>Salvar a proposta de {l.nome}</button>
+                {salvo ? <span className="text-[14px] text-[#248a3d]">Proposta salva. Fica ao lado dos pesos sugeridos até o Erich decidir.</span> : null}
+              </div>
+            </>
+          ) : null}
+          {passo === 3 ? (
+            <>
+              <div className="text-[14px] font-semibold uppercase tracking-[0.08em] text-[#0071e3]">Ações desejáveis</div>
+              <p className="mt-3 text-[17px] text-[#424245]">Não entram na nota. São ideias que esperamos ver você buscar no ano.</p>
+              <ul className="mt-6 list-disc space-y-3 pl-5 text-[19px] leading-relaxed">{acoes.map((t) => <li key={t}>{t}</li>)}</ul>
+            </>
+          ) : null}
+        </div>
+      </div>
+      <div className="flex justify-between border-t border-[#e8e8ed] bg-white px-6 py-3">
+        <button disabled={passo === 0} onClick={() => setPasso((p) => p - 1)} className="h-9 rounded-full bg-[#f5f5f7] px-4 text-[14px] disabled:opacity-40">Anterior</button>
+        <button disabled={passo === passos.length - 1} onClick={() => setPasso((p) => p + 1)} aria-label="Próximo passo" className="h-9 rounded-full bg-[#0071e3] px-4 text-[14px] text-white disabled:opacity-40">Próximo</button>
+      </div>
+    </div>
+  );
+}
 
 /* ---------- Material individual (uma página por líder, só com os dados dele) ---------- */
 function MaterialLider({ n, docs, onClose }: { n: Nota; docs: Docs; onClose: () => void }) {

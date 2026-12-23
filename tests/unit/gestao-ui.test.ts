@@ -64,6 +64,27 @@ it("tela da gestão renderiza todas as abas sem erro", async () => {
   await click("Material individual"); out.push("MATERIAL: " + (div.querySelector("[role=dialog]")?.textContent ?? ""));
   expect(div.querySelector("[role=dialog]")?.textContent).toContain("Seu maior desafio");
   await act(async () => ([...div.querySelectorAll("[role=dialog] button")].find((b) => b.textContent === "Fechar") as HTMLElement).click());
+  await click("Conversa e calibragem");
+  const dlg = () => div.querySelector("[role=dialog]") as HTMLElement;
+  out.push("CONV0: " + dlg().textContent);
+  const prox = async () => act(async () => (dlg().querySelector("[aria-label='Próximo passo']") as HTMLElement).click());
+  await prox(); out.push("CONV1: " + dlg().textContent);
+  expect(dlg().textContent).toContain("o orçado da casa");
+  await prox();
+  const rng = dlg().querySelector("input[aria-label='Peso de Faturamento']") as HTMLInputElement;
+  const rset = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => { rset.call(rng, "25"); rng.dispatchEvent(new Event("input", { bubbles: true })); rng.dispatchEvent(new Event("change", { bubbles: true })); });
+  out.push("CONV2: " + dlg().textContent);
+  const rng2 = dlg().querySelector("input[aria-label='Peso de Risposta: serviço']") as HTMLInputElement;
+  await act(async () => { rset.call(rng2, "20"); rng2.dispatchEvent(new Event("input", { bubbles: true })); rng2.dispatchEvent(new Event("change", { bubbles: true })); });
+  const salvarP = [...dlg().querySelectorAll("button")].find((b) => b.textContent?.startsWith("Salvar a proposta")) as HTMLButtonElement;
+  await act(async () => salvarP.click());
+  const { saveGestaoDoc: sv } = await import("@/actions/gestao");
+  const ultP = JSON.stringify((sv as any).mock.calls.at(-1));
+  out.push("PROP: " + ultP);
+  expect(ultP).toContain("proposta");
+  await prox(); out.push("CONV3: " + dlg().textContent);
+  await act(async () => (dlg().querySelector("[aria-label='Fechar']") as HTMLElement).click());
   await click("Apresentar para o time");
   for (let k = 0; k < 11; k++) { out.push("SLIDE" + k + ": " + (div.querySelector("[role=dialog]")?.textContent ?? "").slice(0, 600)); const nx = div.querySelector("[aria-label='Próximo']") as HTMLElement; await act(async () => nx.click()); }
   out.push("SLIDE11: " + (div.querySelector("[role=dialog]")?.textContent ?? "").slice(0, 600));

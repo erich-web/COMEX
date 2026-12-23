@@ -99,3 +99,27 @@ export function acoesDe(l: { id: string } & Partial<Lider>, prem: { id?: unknown
   const txt = typeof o?.acoes === "string" ? o.acoes : null;
   return txt != null ? { itens: txt.split("\n").map((t) => t.trim()).filter(Boolean), salvo: true, doc } : { itens: padrao ?? acoesPadrao(l as Lider), salvo: false, doc };
 }
+
+// Explicação simples de cada meta, para a conversa individual (linguagem do salão e da cozinha).
+export const EXPLICA: Record<string, string> = {
+  fat: "Quanto a casa vende no ano. Cresce com casa cheia, ticket maior e venda sugestiva.",
+  lucro: "O que sobra depois de pagar tudo. É daqui que sai o bônus.",
+  margem: "De cada R$ 100 vendidos, quanto sobra no fim.",
+  cmv: "Quanto se gasta com comida e bebida para cada R$ 100 vendidos. Desperdício e porção fora da ficha aumentam esse número.",
+  cmo: "Quanto se gasta com a equipe para cada R$ 100 vendidos. Escala certa para o movimento mantém o número no lugar.",
+  prime: "Comida e bebida mais equipe, juntas, para cada R$ 100 vendidos.",
+  estrutura: "Gastos da casa funcionando: energia, gás, manutenção, limpeza.",
+  imp: "Quanto vai de imposto para cada R$ 100 vendidos.",
+  r_comida: "A nota que o cliente dá para a comida na pesquisa Risposta.",
+  r_servico: "A nota que o cliente dá para o atendimento na pesquisa Risposta.",
+  r_ambiente: "A nota que o cliente dá para o ambiente na pesquisa Risposta.",
+  nps: "Quantos clientes recomendariam a casa, menos quantos não recomendariam.",
+  nutri: "A nota da visita da nutricionista: higiene, armazenamento e boas práticas.",
+  acur: "O quanto o estoque contado bate com o estoque do sistema.",
+  ficha: "Quantos pratos têm ficha técnica, para sair sempre igual.",
+  quadro: "Quantas vagas aprovadas estão preenchidas.",
+  extras: "Gasto com extras, para cada R$ 100 vendidos.",
+  dobras: "Gasto com dobras, para cada R$ 100 vendidos.",
+  rescisoes: "Gasto com desligamentos, para cada R$ 100 vendidos. Reter gente boa baixa esse número.",
+  acess: "Dinheiro novo que vem de fora das casas: eventos, patrocínios, parcerias.",
+};
