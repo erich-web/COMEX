@@ -10,8 +10,8 @@ import { toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import metasBi from "@/lib/gestao/metas_bi.json";
 import { Apresentacao } from "./apresentacao";
-import { DESAFIO, acoesDe, diaADia, frequencia } from "@/lib/gestao/material";
-import { CAMPOS_REGIAO, EH_EVENTO, KPI, KPIS, OPCOES_CAMPOS, kpisParaTexto, type KpiPeso, PARTE_PADRAO, POOL, REMOVIDAS, TETO_SALARIOS, fatiaNaCasa, operacoesDe, parteDe, kpiValor, lideresFn, notasFn, simularFn, type Lider, type Nota } from "@/lib/gestao/metas";
+import { ACOES_EXTRA, DESAFIO, acoesDe, diaADia, frequencia } from "@/lib/gestao/material";
+import { CAMPOS_REGIAO, EH_EVENTO, KPI, KPIS, OPCOES_CAMPOS, kpisParaTexto, type KpiPeso, PARTE_PADRAO, POOL, REMOVIDAS, TETO_SALARIOS, fatiaNaCasa, operacoesDe, parteDe, travaCfgDe, REGIOES, regiaoDe, kpiValor, lideresFn, notasFn, simularFn, type Lider, type Nota } from "@/lib/gestao/metas";
 import {
   BONUS_PCT, CAT_NOME, CATS, CUSTO, DRE, MESES, UNIDADES, bonusFn, desviosFn, importarFn, inicParaMovs, iso, modeloFn, mondayOf, movsParaInic, pedeComentario,
   planoSemDividaFn, ponteSaldo, semanasFn, serie, somarFn, statusFn, total, ultimoFechado, type Cen, type Empresa, type Lacuna, type Movs,
@@ -880,19 +880,22 @@ function AcoesPorPessoa({ docs }: { docs: Docs }) {
   const lideres = useMemo(() => lideresFn(docs.premissas), [docs.premissas]);
   const [edit, setEdit] = useState<string | null>(null);
   const [txt, setTxt] = useState("");
-  const grupos: [string, Lider[]][] = [
-    ["Sócios", lideres.filter((l) => l.time === "socio")],
-    ...(["campos", "mamma", "bambam", "amauri", "nami"].map((cs) => [NOMES[cs], lideres.filter((l) => l.time === "casa" && l.casas[0] === cs)] as [string, Lider[]])),
-    ["Corporativo", lideres.filter((l) => l.time === "corp")],
+  type P = { id: string; nome: string; papel: string; lider?: Lider; padrao?: string[] };
+  const comoP = (l: Lider): P => ({ id: l.id, nome: l.nome, papel: l.papel, lider: l });
+  const grupos: [string, P[]][] = [
+    ["Erich e o grupo", ACOES_EXTRA.map((x) => ({ id: x.id, nome: x.nome, papel: x.papel, padrao: x.itens }))],
+    ["Sócios", lideres.filter((l) => l.time === "socio").map(comoP)],
+    ...(["campos", "mamma", "bambam", "amauri", "nami"].map((cs) => [NOMES[cs], lideres.filter((l) => l.time === "casa" && l.casas[0] === cs).map(comoP)] as [string, P[]])),
+    ["Corporativo", lideres.filter((l) => l.time === "corp").map(comoP)],
   ];
   return (
     <>
-      <p className="px-1 text-[14px] text-[#6e6e73]">Recomendações e ideias que cada pessoa deve buscar no ano. Não entram na nota nem no bônus, e aparecem no material individual. Os textos em cinza são sugestões; ao editar, ficam os seus.</p>
+      <p className="px-1 text-[14px] text-[#6e6e73]">Recomendações e ideias que cada pessoa deve buscar no ano. Não entram na nota nem no bônus, e aparecem no material individual. Cada ação diz a origem: as ideias do COMEX de 22/12 ou sugestões nossas por cargo. Os textos em cinza ainda não foram editados.</p>
       {grupos.map(([g, ls]) => (
         <Card key={g} title={g}>
           <div className="grid gap-4 sm:grid-cols-2">
             {ls.map((l) => {
-              const a = acoesDe(l, docs.premissas);
+              const a = acoesDe(l.lider ?? { id: l.id }, docs.premissas, l.padrao);
               return (
                 <div key={l.id} className="rounded-[16px] bg-[#f5f5f7] p-4">
                   <div className="flex items-baseline justify-between gap-2">
@@ -904,7 +907,7 @@ function AcoesPorPessoa({ docs }: { docs: Docs }) {
                       <textarea aria-label={`Ações de ${l.nome}`} rows={6} value={txt} onChange={(e) => setTxt(e.target.value)} className="w-full rounded-[10px] bg-white p-2 text-[14px] outline-none ring-[#0071e3] focus:ring-2" />
                       <div className="mt-1 flex items-center gap-3 text-[13px]">
                         <span className="text-[#86868b]">Uma ação por linha.</span>
-                        <button className={btnCls} disabled={pending} onClick={() => { const ex: Row = { ...(docs.premissas.find((p) => p.id === `lider_${l.id}`) ?? {}), tipo: "lider", acoes: txt }; delete ex.id; save("premissas", `lider_${l.id}`, ex, () => setEdit(null)); }}>Salvar</button>
+                        <button className={btnCls} disabled={pending} onClick={() => { const ex: Row = { ...(docs.premissas.find((p) => p.id === a.doc) ?? {}), tipo: l.lider ? "lider" : "acoes", acoes: txt }; delete ex.id; save("premissas", a.doc, ex, () => setEdit(null)); }}>Salvar</button>
                         <button className="text-[#0071e3]" onClick={() => setEdit(null)}>Cancelar</button>
                       </div>
                     </div>
@@ -1041,7 +1044,11 @@ function Simulador({ c, docs, casa, setCasa }: { c: Calc; docs: Docs; casa: stri
   const lideres = useMemo(() => lideresFn(docs.premissas), [docs.premissas]);
   const [caminho, setCaminho] = useState(1);
   const [pts, setPts] = useState<Record<string, number>>({});
-  const r = useMemo(() => simularFn(casa, caminho, pts, lideres, c.views), [casa, caminho, pts, lideres, c.views]);
+  const cfg = useMemo(() => travaCfgDe(docs.premissas), [docs.premissas]);
+  const { save, pending } = useSave();
+  const r = useMemo(() => simularFn(casa, caminho, pts, lideres, c.views, cfg), [casa, caminho, pts, lideres, c.views, cfg]);
+  const reg = regiaoDe(casa);
+  const mudarTrava = (k: "lucro" | "caixa", v: boolean) => { const ex: Row = { ...(docs.premissas.find((p) => p.id === "bonus_trava") ?? {}), tipo: "config", ...cfg, [k]: v }; delete ex.id; save("premissas", "bonus_trava", ex); };
   const casaL = r.linhas.filter((x) => x.lider.time === "casa");
   const kpisCasa = ORDEM_KPI.filter((k) => k !== "lucro" && casaL.some((x) => x.lider.kpis.some(([y]) => y === k)));
   const kpisOutros = ORDEM_KPI.filter((k) => k !== "lucro" && !kpisCasa.includes(k) && r.linhas.some((x) => x.lider.kpis.some(([y]) => y === k)));
@@ -1069,6 +1076,16 @@ function Simulador({ c, docs, casa, setCasa }: { c: Calc; docs: Docs; casa: stri
       </div>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
         <div className="space-y-4">
+          {r.trava ? (
+            <div role="status" className={cn("rounded-[16px] p-4 text-[14px]", r.trava.ok ? "bg-[#f5f5f7] text-[#1d1d1f]" : "bg-[#fff2e5] text-[#a64500]")}>
+              <div className="font-semibold">{r.trava.ok ? `Trava de ${REGIOES[reg].nome}: liberada` : `Bônus travado: ${r.trava.motivo}.`}</div>
+              <div className="mt-1 text-[13px] opacity-80">Lucro da região {brl(r.trava.lucro)} contra orçado {brl(r.trava.orcado)}. Caixa da região em dezembro, depois do bônus, {brl(r.trava.caixaFim)} (mínimo {brl(r.trava.minimo)}). As outras operações da região ficam no ano projetado.</div>
+              <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[13px]">
+                <label className="inline-flex items-center gap-2"><input type="checkbox" disabled={pending} checked={cfg.lucro} onChange={(e) => mudarTrava("lucro", e.target.checked)} className="size-4 accent-[#0071e3]" /> Região acima do orçado</label>
+                <label className="inline-flex items-center gap-2"><input type="checkbox" disabled={pending} checked={cfg.caixa} onChange={(e) => mudarTrava("caixa", e.target.checked)} className="size-4 accent-[#0071e3]" /> Caixa acima do mínimo depois do bônus (sugestão)</label>
+              </div>
+            </div>
+          ) : null}
           <Card title="1. Onde o lucro fecha">
             <div className="flex items-baseline justify-between gap-3">
               <span className="text-[32px] font-semibold tracking-[-0.02em] tabular-nums">{brl(r.lucro)}</span>
@@ -1153,7 +1170,7 @@ function Metas({ c, docs }: { c: Calc; docs: Docs }) {
   const [aberto, setAberto] = useState<string | null>(null);
   const [apresentar, setApresentar] = useState(false);
   const kpiReal = useMemo(() => docs.real_mes.filter((r) => r.tipo === "kpi"), [docs.real_mes]);
-  const notas = useMemo(() => notasFn(lideresFn(docs.premissas), c.views, metasBi, kpiReal), [docs.premissas, c.views, kpiReal]);
+  const notas = useMemo(() => notasFn(lideresFn(docs.premissas), c.views, metasBi, kpiReal, travaCfgDe(docs.premissas)), [docs.premissas, c.views, kpiReal]);
   const opcAtual = docs.premissas.find((p) => p.id === "socios_campos")?.opcao ?? "C";
   const simOpc = useMemo(
     () =>
@@ -1191,7 +1208,7 @@ function Metas({ c, docs }: { c: Calc; docs: Docs }) {
           </div>
           <ol className="space-y-3 text-[15px]">
             {[
-              ["O lucro paga o bônus", `Cada operação separa ${pct(POOL, 0)} do lucro acima do orçado, e esse é o bônus total dela. Ele é dividido pelo peso de cada pessoa: sócio ${PARTE_PADRAO.socio}, gerente ${PARTE_PADRAO.gerente}, demais líderes ${PARTE_PADRAO.demais} e corporativo ${nf(1).format(PARTE_PADRAO.corp)}.`],
+              ["O lucro paga o bônus", `Cada operação separa ${pct(POOL, 0)} do lucro acima do orçado, e esse é o bônus total dela. Ele é dividido pelo peso de cada pessoa: sócio ${PARTE_PADRAO.socio}, gerente ${PARTE_PADRAO.gerente}, demais líderes ${PARTE_PADRAO.demais} e corporativo ${nf(1).format(PARTE_PADRAO.corp)}. Só paga se a região (Campos, São Paulo ou Búzios) fechar acima do orçado e com caixa.`],
               ["A nota decide quanto cada um leva", "Cada líder tem de 4 a 7 metas com pesos. No orçado a meta vale 0, na meta vale 100, e acima dela, até 120 em vendas e lucro."],
               ["Tem teto e tem prazo", `Até ${TETO_SALARIOS} salários por pessoa. Adiantamento em agosto e acerto em dezembro. Sócios recebem metade em dezembro e metade depois do balanço.`],
             ].map(([t, d], i) => (

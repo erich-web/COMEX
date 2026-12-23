@@ -106,7 +106,7 @@ export const OPCOES_CAMPOS: { k: "A" | "B" | "C" | "D"; nome: string; resumo: st
   {
     k: "D", nome: "Dono por casa, metas da região", resumo: "Felipe é dono do resultado da Mercearia Campos; Bruno de Mamma, Bam Bam, Campos Hall e Catering. Nas casas todas, Felipe responde por vendas, experiência, rescisões e quadro, e Bruno por qualidade, eficiência e custo. Os dois têm peso de sócio no bônus das quatro operações de Campos, então ganham juntos quando o grupo vai bem.",
     felipe: { casas: CAMPOS_REGIAO, cota: 0.5, kpis: [["lucro", 30, ["campos"]], ["fat", 20], ["nps", 15], ["acess", 10], ["r_servico", 10], ["rescisoes", 10], ["quadro", 5]] },
-    bruno: { casas: CAMPOS_REGIAO, cota: 0.5, kpis: [["lucro", 35, ["mamma", "bambam", "catering"]], ["prime", 25], ["r_comida", 15], ["nutri", 10], ["acur", 10], ["cmo", 5]] },
+    bruno: { casas: CAMPOS_REGIAO, cota: 0.5, kpis: [["lucro", 35, ["mamma", "bambam", "catering"]], ["prime", 20], ["fat", 10, ["catering"]], ["r_comida", 10], ["nutri", 10], ["acur", 10], ["cmo", 5]] },
   },
   {
     k: "C", nome: "Donos juntos, com pesos", resumo: "Metade da nota é o lucro de Campos, igual para os dois. A outra metade puxa Felipe para vendas e Bruno para custos. O pool é dividido meio a meio.",
@@ -262,6 +262,37 @@ export function pontos(k: string, v: { meta: number | null; piso: number | null;
 
 export type Nota = { lider: Lider & { salario: number }; linhas: { k: string; peso: number; meta: number | null; piso: number | null; real: number | null; pts: number | null; meses: number }[]; nota: number | null; medido: number; pool: Record<Cen, number>; bonus: Record<Cen, number>; teto: number | null };
 
+/** Regiões da trava do bônus (Erich, 23/12): uma operação só paga se a região dela fechar acima do orçado e com caixa. */
+export const REGIOES: Record<string, { nome: string; ops: string[] }> = {
+  campos: { nome: "Campos do Jordão", ops: ["campos", "mamma", "bambam", "catering"] },
+  sp: { nome: "São Paulo", ops: ["amauri", "casa_amauri"] },
+  buzios: { nome: "Búzios", ops: ["nami"] },
+};
+export const regiaoDe = (op: string) => Object.keys(REGIOES).find((r) => REGIOES[r].ops.includes(op)) ?? "";
+export type TravaCfg = { lucro: boolean; caixa: boolean };
+export const travaCfgDe = (prem: R[]): TravaCfg => { const t = (prem || []).find((p) => p.id === "bonus_trava"); return { lucro: t?.lucro !== false, caixa: t?.caixa !== false }; };
+export type Trava = { ok: boolean; motivo: string; lucro: number; orcado: number; caixaFim: number; minimo: number; pool: number };
+
+/**
+ * Trava por região. Lucro: a soma do lucro da região passa do orçado somado.
+ * Caixa (sugestão): o caixa da região em dezembro, já descontado o bônus dela, fica acima do caixa mínimo somado das empresas.
+ * `ajuste` troca o lucro de uma operação (para o simulador).
+ */
+export function travaFn(regiao: string, views: Record<string, Empresa>, cen: Cen, cfg: TravaCfg, ajuste?: { op: string; lucro: number }): Trava {
+  const es = REGIOES[regiao].ops.map((c) => [c, views[c]] as const).filter(([, e]) => e);
+  const llDe = (c: string, e: Empresa) => (ajuste && ajuste.op === c ? ajuste.lucro : tot(e.der.ll[cen]));
+  const lucro = es.reduce((a, [c, e]) => a + llDe(c, e), 0);
+  const orcado = es.reduce((a, [, e]) => a + tot(e.der.ll.orc), 0);
+  const pool = es.reduce((a, [c, e]) => a + POOL * Math.max(0, llDe(c, e) - tot(e.der.ll.orc)), 0);
+  const delta = ajuste && views[ajuste.op] ? ajuste.lucro - tot(views[ajuste.op].der.ll[cen]) : 0;
+  const caixaFim = es.reduce((a, [, e]) => a + (e.der.caixa?.[cen]?.[11] ?? 0), 0) + delta - pool;
+  const minimo = es.reduce((a, [, e]) => a + (e.caixa_min || 0), 0);
+  const nome = REGIOES[regiao].nome;
+  if (cfg.lucro && lucro <= orcado) return { ok: false, motivo: `${nome} fecha abaixo do orçado somado da região`, lucro, orcado, caixaFim, minimo, pool };
+  if (cfg.caixa && caixaFim < minimo) return { ok: false, motivo: `o caixa de ${nome} em dezembro, depois do bônus, fica abaixo do mínimo`, lucro, orcado, caixaFim, minimo, pool };
+  return { ok: true, motivo: "", lucro, orcado, caixaFim, minimo, pool };
+}
+
 /** Parte da pessoa no pool de uma operação: peso dela ÷ soma dos pesos de quem participa. */
 export function fatiaNaCasa(l: Lider, casa: string, lideres: Lider[]): number {
   if (!operacoesDe(l).includes(casa)) return 0;
@@ -270,14 +301,17 @@ export function fatiaNaCasa(l: Lider, casa: string, lideres: Lider[]): number {
 }
 
 /** Pool de cada líder (antes da nota): soma, em cada operação dele, de 15% do excedente vezes a fatia dele. */
-function poolDe(l: Lider, lideres: Lider[], views: Record<string, Empresa>, cen: Cen): number {
+function poolDe(l: Lider, lideres: Lider[], views: Record<string, Empresa>, cen: Cen, travas: Record<string, Trava>): number {
   return operacoesDe(l).reduce((a, c) => {
     const e = views[c];
-    return e ? a + POOL * Math.max(0, tot(e.der.ll[cen]) - tot(e.der.ll.orc)) * fatiaNaCasa(l, c, lideres) : a;
+    if (!e || travas[regiaoDe(c)]?.ok === false) return a;
+    return a + POOL * Math.max(0, tot(e.der.ll[cen]) - tot(e.der.ll.orc)) * fatiaNaCasa(l, c, lideres);
   }, 0);
 }
+export const travasFn = (views: Record<string, Empresa>, cen: Cen, cfg: TravaCfg): Record<string, Trava> => Object.fromEntries(Object.keys(REGIOES).map((r) => [r, travaFn(r, views, cen, cfg)]));
 
-export function notasFn(lideres: (Lider & { salario: number })[], views: Record<string, Empresa>, bi: R, kpiReal: R[]): Nota[] {
+export function notasFn(lideres: (Lider & { salario: number })[], views: Record<string, Empresa>, bi: R, kpiReal: R[], cfg: TravaCfg = { lucro: true, caixa: true }): Nota[] {
+  const tr = { fc: travasFn(views, "fc", cfg), meta: travasFn(views, "meta", cfg) };
   return lideres.map((l) => {
     const linhas = l.kpis.map(([k, peso, esc]) => {
       const v = kpiValor(k, esc ?? l.casas, views, bi, kpiReal);
@@ -287,7 +321,7 @@ export function notasFn(lideres: (Lider & { salario: number })[], views: Record<
     const pesoT = linhas.reduce((a, x) => a + x.peso, 0);
     const pesoM = med.reduce((a, x) => a + x.peso, 0);
     const nota = pesoM ? med.reduce((a, x) => a + x.peso * (x.pts as number), 0) / pesoM : null;
-    const pool = { fc: poolDe(l, lideres, views, "fc"), meta: poolDe(l, lideres, views, "meta") };
+    const pool = { fc: poolDe(l, lideres, views, "fc", tr.fc), meta: poolDe(l, lideres, views, "meta", tr.meta) };
     const teto = l.salario > 0 ? TETO_SALARIOS * l.salario : null;
     const lim = (v: number) => (teto != null ? Math.min(teto, v) : v);
     const bonus = { fc: lim(pool.fc * Math.min(1.2, (nota ?? 0) / 100)), meta: lim(pool.meta) };
@@ -303,11 +337,14 @@ export type SimLinha = { lider: Lider & { salario: number }; nota: number; pool:
  * `pts` dá os pontos de cada meta (0 a 100, ou até 120 em vendas); a meta de lucro sai do `caminho`.
  * Corporativo e sócios aparecem com a parte que vem desta casa.
  */
-export function simularFn(casa: string, caminho: number, pts: Record<string, number>, lideres: (Lider & { salario: number })[], views: Record<string, Empresa>): { excedente: number; lucro: number; orcado: number; meta: number; linhas: SimLinha[] } {
+export function simularFn(casa: string, caminho: number, pts: Record<string, number>, lideres: (Lider & { salario: number })[], views: Record<string, Empresa>, cfg: TravaCfg = { lucro: true, caixa: true }): { excedente: number; lucro: number; orcado: number; meta: number; linhas: SimLinha[]; trava: Trava | null } {
   const e = views[casa];
   const orcado = e ? tot(e.der.ll.orc) : 0, meta = e ? tot(e.der.ll.meta) : 0;
   const lucro = orcado + caminho * (meta - orcado);
-  const excedente = Math.max(0, lucro - orcado);
+  // as outras operações da região ficam no ano projetado
+  const reg = regiaoDe(casa);
+  const trava = reg ? travaFn(reg, views, "fc", cfg, { op: casa, lucro }) : null;
+  const excedente = trava && !trava.ok ? 0 : Math.max(0, lucro - orcado);
   const ptLucro = pontos("lucro", { piso: orcado, meta, real: lucro }) ?? 0;
   const ponto = (k: string) => (k === "lucro" || k === "lucro_regiao" ? ptLucro : pts[k] ?? 100);
   const linhas = lideres
@@ -322,5 +359,5 @@ export function simularFn(casa: string, caminho: number, pts: Record<string, num
       const b = pool * Math.min(1.2, nota / 100);
       return { lider: l, nota, pool, bonus: teto != null ? Math.min(teto, b) : b, teto };
     });
-  return { excedente, lucro, orcado, meta, linhas };
+  return { excedente, lucro, orcado, meta, linhas, trava };
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import base from "@/lib/gestao/plano_base.json";
 import bi from "@/lib/gestao/metas_bi.json";
 import { modeloFn, somarFn } from "@/lib/gestao/calc";
-import { LIDERES, POOL, fatiaNaCasa, lideresFn, notasFn, pontos, simularFn } from "@/lib/gestao/metas";
+import { LIDERES, POOL, fatiaNaCasa, lideresFn, notasFn, pontos, simularFn, travaFn } from "@/lib/gestao/metas";
 
 const prem = [
   { id: "campos", nome: "Campos", tipo: "rest", orc_receita: 32000000, meta_rec_pct: 8, imp_pp: 2 },
@@ -58,5 +58,15 @@ describe("metas e bônus", () => {
     expect(baixo.bonus).toBeLessThan(michel.bonus);
     expect(r.linhas.some((x) => x.lider.time === "corp")).toBe(true);
     expect(r.linhas.some((x) => x.lider.id === "chico")).toBe(false);
+  });
+  it("trava por região: Campos abaixo do orçado não paga, mesmo com uma casa acima", () => {
+    const ents = modeloFn(base as never, prem, [], [], "orc");
+    const views = Object.fromEntries(ents.map((e) => [e.ent, e]));
+    const ll = (c: string) => views[c].der.ll.orc.reduce((a: number, v) => a + (v ?? 0), 0);
+    const cfg = { lucro: true, caixa: false };
+    expect(travaFn("campos", views, "fc", cfg, { op: "mamma", lucro: ll("mamma") - 1e6 }).ok).toBe(false);
+    const r = simularFn("campos", 1, {}, lideresFn([]), views, cfg);
+    expect(r.trava?.ok).toBe(true);
+    expect(travaFn("campos", views, "fc", { lucro: false, caixa: false }, { op: "mamma", lucro: ll("mamma") - 1e6 }).ok).toBe(true);
   });
 });

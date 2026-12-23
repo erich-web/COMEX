@@ -59,29 +59,43 @@ export function frequencia(k: string): string {
   return "Mensal";
 }
 
-// Ações desejáveis: recomendações e ideias a buscar no ano. Não pesam no bônus. Erich edita no painel (lider_<id>.acoes, uma por linha).
+// Ações desejáveis: recomendações e ideias a buscar no ano. Não pesam no bônus. Erich edita no painel (premissas lider_<id>.acoes ou acoes_<id>, uma por linha).
+// Fonte: ata do COMEX de 22/12 (marcadas "COMEX 22/12") e sugestões nossas por cargo ("sugestão").
+const C = " · COMEX 22/12", S = " · sugestão";
+const SOCIO_COMUM = [`Prestar contas no COMEX todo mês: resultados, dificuldades e ideias (proposta do Erich)${C}`, `Abrir pelo menos uma receita nova no ano: eventos, novos negócios ou parcerias${C}`, `Reunião de resultado todo mês com cada casa da região${S}`];
+const GARCOM = `Acompanhar cada garçom por ticket médio, número de tickets, vendas e NPS, para orientar o treino individual (ideia do Erich)${C}`;
 const ACOES: Record<string, string[]> = {
-  metria: ["Montar a escala da semana pelo movimento previsto, não pelo hábito.", "Treinar a equipe de salão em venda sugestiva (vinho, sobremesa, café).", "Responder toda avaliação ruim da Risposta em até 24 horas.", "Trazer uma ideia de evento ou experiência por trimestre para a baixa temporada."],
-  chef: ["Revisar o cardápio com a engenharia de menu: tirar pratos que vendem pouco e dão pouca margem.", "Fechar a ficha técnica de todo prato novo antes de ele entrar no cardápio.", "Aproveitar sobras de produção em pratos do dia.", "Treinar um substituto para cada praça."],
-  estoque: ["Negociar contrato anual com os três maiores fornecedores.", "Padronizar compras entre as casas de Campos para ganhar escala.", "Apontar todo mês os itens com maior perda e o motivo."],
-  deise: ["Fechar o DRE de cada casa até o dia 5.", "Atualizar o caixa da semana toda segunda-feira e antecipar aportes com 30 dias.", "Levar a cada sócio, todo mês, os três maiores desvios da região."],
-  rosiane: ["Mapear o efeito da CBS por casa e propor como reduzir.", "Revisar todo mês a alíquota efetiva e os créditos aproveitados.", "Manter 100% das obrigações fiscais em dia."],
-  marilia: ["Plano de retenção para as pessoas-chave de cada casa.", "Escala de alta e baixa temporada combinada com os gerentes antes de cada temporada.", "Entrevista de saída em toda rescisão, com o motivo registrado."],
-  wesley: ["Painel com o realizado até o dia 5 de cada mês.", "Trazer a venda e o NPS por garçom do PDV e da Risposta para o painel.", "Medir ficha técnica e acuracidade de estoque junto com as casas."],
-  isabela: ["Calendário de ações para a baixa temporada de cada casa.", "Vender eventos no Campos Hall e na Casa Amauri.", "Buscar dois patrocínios novos no ano."],
-  socio: ["Reunião de resultado todo mês com cada casa da região.", "Abrir pelo menos uma receita nova no ano: eventos, patrocínios ou parcerias.", "Conhecer de perto as pessoas-chave de cada casa e cuidar delas.", "Decidir rápido sobre os desvios que o painel mostrar."],
+  metria: [GARCOM, `Montar a escala da semana pelo movimento previsto${S}`, `Treinar o salão em venda sugestiva (vinho, sobremesa, café)${S}`, `Responder toda avaliação ruim da Risposta em até 24 horas${S}`],
+  chef: [`Revisar o cardápio pela engenharia de menu: tirar pratos que vendem pouco e dão pouca margem${S}`, `Fechar a ficha técnica de todo prato novo antes de ele entrar no cardápio${S}`, `Aproveitar sobras de produção em pratos do dia${S}`, `Treinar um substituto para cada praça${S}`],
+  estoque: [`Usar o CD e a prep como base comum das casas de Campos (ideia do Bruno)${C}`, `Negociar contrato anual com os três maiores fornecedores${S}`, `Apontar todo mês os itens com maior perda e o motivo${S}`],
+  deise: [`Trazer o orçamento 2027 ao COMEX, um item de cada vez (preferência do Erich)${C}`, `Mandar informação financeira mais frequente, para os sócios corrigirem a rota no mês (pedido do Bruno)${C}`, `Atualizar o caixa da semana toda segunda-feira e avisar aportes com 30 dias${S}`],
+  rosiane: [`Mapear o efeito da CBS por casa e propor como reduzir${S}`, `Revisar todo mês a alíquota efetiva e os créditos aproveitados${S}`, `Manter as obrigações fiscais em dia${S}`],
+  marilia: [`Plano de retenção para as pessoas-chave de cada casa${S}`, `Escala de alta e baixa temporada combinada com os gerentes antes de cada temporada${S}`, `Entrevista de saída em toda rescisão, com o motivo registrado${S}`],
+  wesley: [`Com o Erich, cortar pela metade o custo do rateio, com eficiência por IA e receita do conhecimento do grupo, como consultoria${C}`, `Fazer com o Erich os ajustes finos do modelo de metas${C}`, `Levar ao painel a venda, o ticket e o NPS de cada garçom${C}`, `Medir ficha técnica e acuracidade de estoque junto com as casas${S}`],
+  isabela: [`Montar o planejamento de metas de marketing 2027${C}`, `Manter o básico bem feito e construir audiência e engajamento${C}`, `Buscar receitas especiais: patrocínios, collabs e ativações${C}`, `Marketing interno e indicadores de marketing${C}`, `Parcerias com influenciadores e sócios mais presentes nas redes${C}`, `Loja de produtos da Mercearia Amauri${C}`, `Avaliar assumir uma unidade de negócio: produção de conteúdo, marcas digitais com delivery ou eventos em SP (referência citada: R$ 1,5 a 2 mi)${C}`, `Visita mensal às casas para a zeladoria (uma das ideias de método)${C}`],
+  luiz: [`Indicar, em cada casa de SP, as pessoas ligadas a cada indicador, sem tema com dois donos (proposta dele)${C}`, `Propor o método da nota de zeladoria das casas (pedido dele)${C}`, ...SOCIO_COMUM],
+  felipe: [GARCOM, ...SOCIO_COMUM],
+  bruno: [`Usar o CD e a prep como base comum de Campos${C}`, `Não deixar a pressa por vender comprometer CMV e prime cost${C}`, `Plano de manutenção das casas${C}`, `Celebrar as metas alcançadas, com almoços e sorteios (ideia dele)${C}`, ...SOCIO_COMUM],
+  joao: [...SOCIO_COMUM],
 };
 
+/** Quem não é líder com bônus, mas tem ações: Erich e o grupo. */
+export const ACOES_EXTRA: { id: string; nome: string; papel: string; itens: string[] }[] = [
+  { id: "erich", nome: "Erich", papel: "CEO", itens: [`Desenvolver as metas próprias e trazê-las ao grupo: clima organizacional, novos negócios e gestão do caixa com transparência${C}`, `Dar a direção sobre quais negócios fazem sentido para o grupo (pedido de Isabela e Bruno)${C}`, `Trazer resultado novo, com receita ou economia (referência citada: R$ 5 a 6 mi)${C}`, `Com o Wesley, cortar pela metade o custo do rateio (IA e consultoria)${C}`, `Prestação de contas de cada sócio no COMEX em 2027${C}`] },
+  { id: "grupo", nome: "Do grupo", papel: "dono a definir", itens: [`Nota de zeladoria das casas: checklist com nota, laudo predial com fotos, visita mensal e app com QR Code; método a definir (proposta do Luiz)${C}`, `Celebrar as metas alcançadas, com almoços e sorteios (Bruno)${C}`, `Adicional ligado ao resultado do grupo, para a colaboração entre casas (Erich); hoje parte disso está na trava por região${C}`, `Periodicidade: metas semestrais com revisão em agosto (Bruno), leitura trimestral com bônus anual (Luiz) e acompanhamento mensal no COMEX; recomendações, não decisões${C}`] },
+];
+
 export function acoesPadrao(l: Lider): string[] {
-  if (l.time === "socio") return ACOES.socio;
   if (ACOES[l.id]) return ACOES[l.id];
+  if (l.time === "socio") return SOCIO_COMUM;
   if (l.id === "rosilene") return ACOES.estoque;
   return /chef/i.test(l.papel) ? ACOES.chef : ACOES.metria;
 }
 
 /** Ações salvas no painel (uma por linha) ou as sugeridas. */
-export function acoesDe(l: Lider, prem: { id?: unknown; acoes?: unknown }[]): { itens: string[]; salvo: boolean } {
-  const o = prem.find((p) => p.id === `lider_${l.id}`);
+export function acoesDe(l: { id: string } & Partial<Lider>, prem: { id?: unknown; acoes?: unknown }[], padrao?: string[]): { itens: string[]; salvo: boolean; doc: string } {
+  const doc = padrao ? `acoes_${l.id}` : `lider_${l.id}`;
+  const o = prem.find((p) => p.id === doc);
   const txt = typeof o?.acoes === "string" ? o.acoes : null;
-  return txt != null ? { itens: txt.split("\n").map((t) => t.trim()).filter(Boolean), salvo: true } : { itens: acoesPadrao(l), salvo: false };
+  return txt != null ? { itens: txt.split("\n").map((t) => t.trim()).filter(Boolean), salvo: true, doc } : { itens: padrao ?? acoesPadrao(l as Lider), salvo: false, doc };
 }
