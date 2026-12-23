@@ -6,7 +6,7 @@ import type { Empresa } from "./calc";
 
 type R = Record<string, any>;
 
-export type KpiDef = { k: string; nome: string; unid: "rs" | "pct" | "pts" | "n"; melhor: "maior" | "menor"; fonte: "auto" | "manual"; escopo?: "casa" | "grupo" | "ch" | "regiao"; ajuda?: string };
+export type KpiDef = { k: string; nome: string; unid: "rs" | "pct" | "pts" | "n"; melhor: "maior" | "menor"; fonte: "auto" | "manual"; acum?: boolean; escopo?: "casa" | "grupo" | "ch" | "regiao"; ajuda?: string };
 export const KPIS: KpiDef[] = [
   { k: "fat", nome: "Faturamento", unid: "rs", melhor: "maior", fonte: "auto" },
   { k: "lucro", nome: "Lucro líquido", unid: "rs", melhor: "maior", fonte: "auto" },
@@ -14,6 +14,9 @@ export const KPIS: KpiDef[] = [
   { k: "cmo", nome: "CMO", unid: "pct", melhor: "menor", fonte: "auto" },
   { k: "prime", nome: "Prime cost (CMV + CMO)", unid: "pct", melhor: "menor", fonte: "auto" },
   { k: "desp", nome: "Estrutura e fixas", unid: "pct", melhor: "menor", fonte: "auto" },
+  { k: "estrutura", nome: "Estrutura", unid: "pct", melhor: "menor", fonte: "auto" },
+  { k: "fixas", nome: "Fixas", unid: "pct", melhor: "menor", fonte: "auto" },
+  { k: "margem", nome: "Margem líquida", unid: "pct", melhor: "maior", fonte: "auto" },
   { k: "imp", nome: "Alíquota efetiva de imposto", unid: "pct", melhor: "menor", fonte: "auto" },
   { k: "r_comida", nome: "Risposta: comida", unid: "pts", melhor: "maior", fonte: "manual" },
   { k: "r_servico", nome: "Risposta: serviço", unid: "pts", melhor: "maior", fonte: "manual" },
@@ -28,6 +31,15 @@ export const KPIS: KpiDef[] = [
   { k: "rescisoes", nome: "Rescisões", unid: "pct", melhor: "menor", fonte: "manual", ajuda: "% do faturamento" },
   { k: "ch_receita", nome: "Receita do Campos Hall", unid: "rs", melhor: "maior", fonte: "manual", escopo: "ch" },
   { k: "acess", nome: "Receitas acessórias", unid: "rs", melhor: "maior", fonte: "manual", escopo: "regiao", ajuda: "novos negócios, patrocínios, eventos fora das casas e parcerias que entraram no mês" },
+  { k: "ch_eventos", nome: "Campos Hall: eventos no ano", unid: "n", melhor: "maior", fonte: "manual", escopo: "ch", acum: true, ajuda: "acumulado no ano" },
+  { k: "ch_ocup", nome: "Campos Hall: ocupação", unid: "pct", melhor: "maior", fonte: "manual", escopo: "ch", acum: true, ajuda: "dias ocupados no ano ÷ 365, acumulado" },
+  { k: "ch_ticket", nome: "Campos Hall: ticket médio por evento", unid: "rs", melhor: "maior", fonte: "manual", escopo: "ch", acum: true, ajuda: "média do ano" },
+  { k: "ch_vazios", nome: "Campos Hall: meses sem evento", unid: "n", melhor: "menor", fonte: "manual", escopo: "ch", acum: true, ajuda: "acumulado no ano" },
+  { k: "ch_energia", nome: "Campos Hall: energia cobrada", unid: "pct", melhor: "maior", fonte: "manual", escopo: "ch", ajuda: "% da locação" },
+  { k: "ch_top3", nome: "Campos Hall: peso dos 3 maiores eventos", unid: "pct", melhor: "menor", fonte: "manual", escopo: "ch", acum: true, ajuda: "% da receita do ano" },
+  { k: "ch_publico", nome: "Campos Hall: eventos com público estimado", unid: "pct", melhor: "maior", fonte: "manual", escopo: "ch" },
+  { k: "ch_merc", nome: "Campos Hall: eventos na Mercearia", unid: "rs", melhor: "maior", fonte: "manual", escopo: "ch", acum: true, ajuda: "R$ acumulado no ano" },
+  { k: "ch_margem", nome: "Campos Hall: margem dos eventos", unid: "pct", melhor: "maior", fonte: "manual", escopo: "ch" },
   { k: "painel_d5", nome: "Realizado no painel até o dia 5", unid: "pct", melhor: "maior", fonte: "manual", escopo: "grupo", ajuda: "100% se fechou no prazo" },
   { k: "obrig", nome: "Obrigações fiscais em dia", unid: "pct", melhor: "maior", fonte: "manual", escopo: "grupo", ajuda: "% das guias e entregas no prazo" },
 ];
@@ -136,6 +148,11 @@ export function kpiValor(k: string, casas: string[], views: Record<string, Empre
     const rec = (cen: "orc" | "meta" | "fc") => s("receita", cen);
     if (k === "fat") return { meta: rec("meta"), piso: rec("orc"), real: rec("fc"), meses: 12 };
     if (k === "lucro") return { meta: s("ll", "meta"), piso: s("ll", "orc"), real: s("ll", "fc"), meses: 12 };
+    if (k === "margem") {
+      const m = (cen: "orc" | "meta" | "fc") => (rec(cen) ? s("ll", cen) / rec(cen) : null);
+      const meta = m("meta"), orc = m("orc");
+      return { meta, piso: meta != null && orc != null ? (meta - orc < 0.002 ? meta - 0.01 : orc) : null, real: m("fc"), meses: 12 };
+    }
     const cats = k === "prime" ? ["cmv", "cmo"] : k === "desp" ? ["estrutura", "fixas"] : k === "imp" ? ["impostos"] : [k];
     const p = (cen: "orc" | "meta" | "fc") => (rec(cen) ? -cats.reduce((a, c) => a + s(c, cen), 0) / rec(cen) : null);
     const meta = p("meta"), orc = p("orc");
@@ -160,6 +177,13 @@ export function kpiValor(k: string, casas: string[], views: Record<string, Empre
     const ms = Array.from(new Set(regs.map((r) => Number(r.mes))));
     const pisoM = ms.reduce((a, m) => a + b.m[m - 1], 0), f = b.meta_ano / b.ano;
     return ms.length ? { meta: pisoM * f, piso: pisoM, real: regs.reduce((a, r) => a + Number(r[k]), 0), meses: ms.length } : { meta: b.meta_ano, piso: b.ano, real: null, meses: 0 };
+  }
+  if (d.escopo === "ch" && k !== "ch_receita") {
+    const b = bi.casas.campos_hall?.[k];
+    if (!b || typeof b.ano !== "number") return { meta: null, piso: null, real: null, meses: 0 };
+    const ordenados = [...regs].sort((a, c) => Number(a.mes) - Number(c.mes));
+    const real = !ordenados.length ? null : d.acum ? Number(ordenados[ordenados.length - 1][k]) : ordenados.reduce((a, r) => a + Number(r[k]), 0) / ordenados.length;
+    return { meta: b.ano, piso: b.piso, real, meses: new Set(regs.map((r) => Number(r.mes))).size };
   }
   let meta: number | null = null;
   if (d.escopo === "grupo") meta = 1;

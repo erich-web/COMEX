@@ -796,6 +796,13 @@ function Caixa({ c, sel, setSel }: { c: Calc; sel: string; setSel: (s: string) =
 }
 
 /* ---------- Metas por restaurante ---------- */
+// metas do documento METAS A&B 2027 do BI (Wesley), na ordem dele
+const METAS_REST = ["fat", "cmv", "cmo", "prime", "estrutura", "fixas", "margem", "extras", "dobras", "rescisoes", "quadro", "nps", "r_comida", "r_servico", "r_ambiente", "nutri", "acur", "ficha"];
+const METAS_DOC: Record<string, string[]> = {
+  campos: METAS_REST, amauri: METAS_REST, mamma: METAS_REST, bambam: METAS_REST, nami: METAS_REST,
+  casa_amauri: ["fat", "margem"],
+  catering: ["ch_receita", "ch_eventos", "ch_ocup", "ch_ticket", "ch_vazios", "ch_energia", "ch_top3", "ch_publico", "ch_merc", "ch_margem"],
+};
 const CASAS_METAS: [string, string][] = [["campos", "Mercearia Campos"], ["mamma", "Mamma Gorda"], ["bambam", "Bam Bam Café"], ["amauri", "Mercearia Amauri"], ["nami", "NAMI"], ["casa_amauri", "Eventos SP"], ["catering", "Eventos Campos"]];
 const SUB_CASA: Record<string, string> = { casa_amauri: "Casa Amauri e Quintal do Amauri", catering: "RPE Catering e Campos Hall" };
 
@@ -874,8 +881,10 @@ function MatrizCasa({ c, docs, casa, setCasa }: { c: Calc; docs: Docs; casa: str
   const socios = lideres.filter((l) => l.time === "socio" && l.casas.includes(casa));
   const corp = comCorp ? lideres.filter((l) => l.time === "corp") : [];
   const cols = [...daCasa, ...socios, ...corp];
-  const kpis = ORDEM_KPI.filter((k) => cols.some((l) => l.kpis.some(([x]) => x === k)));
+  const doDoc = METAS_DOC[casa] ?? [];
+  const kpis = [...doDoc, ...ORDEM_KPI.filter((k) => !doDoc.includes(k) && cols.some((l) => l.kpis.some(([x]) => x === k)))];
   const peso = (l: Lider, k: string) => l.kpis.find(([x]) => x === k)?.[1] ?? 0;
+  const corpDono = (k: string) => lideres.filter((l) => l.time === "corp" && peso(l, k) > 0).sort((a, b) => peso(b, k) - peso(a, k)).map((l) => l.nome)[0];
   const vals = Object.fromEntries(kpis.map((k) => [k, kpiValor(k, [casa], c.views, metasBi, kpiReal)]));
   const cor = (p: number) => (p === 0 ? "" : p >= 30 ? "bg-[#0071e3] text-white" : p >= 15 ? "bg-[#7ab8f5] text-white" : "bg-[#dcebfc] text-[#0b4f9c]");
   const grupoNome = (l: Lider) => (l.time === "socio" ? "Sócio" : l.time === "corp" ? "Corporativo" : l.papel);
@@ -912,11 +921,12 @@ function MatrizCasa({ c, docs, casa, setCasa }: { c: Calc; docs: Docs; casa: str
                 const v = vals[k];
                 const max = Math.max(...cols.map((l) => peso(l, k)));
                 const donos = cols.filter((l) => peso(l, k) === max && max > 0).map((l) => l.nome);
+                if (!donos.length) donos.push(corpDono(k) ? `${corpDono(k)} (corporativo)` : "sem dono");
                 return (
                   <tr key={k}>
                     <td className="sticky left-0 z-10 border-t border-[#f0f0f2] bg-white py-2 pl-5 pr-3 sm:pl-6">
                       <div className="text-[14px] text-[#1d1d1f]">{KPI[k].nome}</div>
-                      <div className="text-[11px] text-[#86868b]">{KPI[k].fonte === "auto" ? "automático, do DRE" : "lançado todo mês"}</div>
+                      <div className="text-[11px] text-[#86868b]">{KPI[k].fonte === "auto" ? "automático, do DRE" : "lançado todo mês"}{doDoc.length && !doDoc.includes(k) ? " · fora do documento do BI" : ""}</div>
                     </td>
                     <td className="border-t border-[#f0f0f2] px-2 py-2 text-right text-[#86868b]">{fmtKpi(k, v.piso)}</td>
                     <td className="border-t border-[#f0f0f2] px-2 py-2 text-right font-medium">{fmtKpi(k, v.meta)}</td>
@@ -944,7 +954,7 @@ function MatrizCasa({ c, docs, casa, setCasa }: { c: Calc; docs: Docs; casa: str
           </table>
         </div>
       </Card>
-      <p className="px-1 text-[13px] text-[#86868b]">Piso é o orçado (vale 0 ponto) e meta é o alvo (vale 100). Metas não financeiras vêm do mapa do BI. Para mudar um peso, abra a pessoa em “Por líder”.</p>
+      <p className="px-1 text-[13px] text-[#86868b]">Piso é o orçado (vale 0 ponto) e meta é o alvo (vale 100). Todas as metas do documento METAS A&B 2027 do BI aparecem aqui; as financeiras usam os valores definidos por Erich, as demais os do documento. Para mudar um peso, abra a pessoa em “Por líder”.</p>
     </>
   );
 }
@@ -1044,7 +1054,7 @@ const fmtKpi = (k: string, v: number | null) => {
 };
 const CURTO: Record<string, string> = { ch_receita: "Campos Hall", r_servico: "Serviço", r_comida: "Comida", r_ambiente: "Ambiente", prime: "Prime cost", desp: "Estrutura e fixas", fat: "Faturamento", lucro: "Lucro", acur: "Estoque", nps: "NPS" };
 const CASAS_KPI: [string, string][] = [["campos", "Mercearia Campos"], ["amauri", "Mercearia Amauri"], ["mamma", "Mamma Gorda"], ["nami", "NAMI"], ["bambam", "Bam Bam Café"], ["campos_hall", "Campos Hall"], ["grupo", "Grupo (corporativo)"], ["acess_sp", "Receitas acessórias SP"], ["acess_campos", "Receitas acessórias Campos"], ["acess_buzios", "Receitas acessórias Búzios"]];
-const KPIS_DA: Record<string, string[]> = { campos_hall: ["ch_receita"], grupo: ["painel_d5", "obrig"], acess_sp: ["acess"], acess_campos: ["acess"], acess_buzios: ["acess"] };
+const KPIS_DA: Record<string, string[]> = { campos_hall: ["ch_receita", "ch_eventos", "ch_ocup", "ch_ticket", "ch_vazios", "ch_energia", "ch_top3", "ch_publico", "ch_merc", "ch_margem"], grupo: ["painel_d5", "obrig"], acess_sp: ["acess"], acess_campos: ["acess"], acess_buzios: ["acess"] };
 const KPIS_CASA = ["r_comida", "r_servico", "r_ambiente", "nps", "nutri", "acur", "ficha", "quadro", "extras", "dobras", "rescisoes"];
 const TIME_NOME = { casa: "Casas", corp: "Corporativo", socio: "Sócios" } as const;
 
