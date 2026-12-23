@@ -23,7 +23,7 @@ type Tab = "geral" | "dre" | "caixa" | "metas" | "semanas" | "lancar" | "ajustes
 
 const NOMES: Record<string, string> = {
   grupo: "Grupo consolidado", restaurantes: "Restaurantes e eventos", campos: "Mercearia Campos", amauri: "Mercearia Amauri", mamma: "Mamma Gorda", nami: "NAMI",
-  campos_hall: "Eventos Campos (Campos Hall e Catering)", eventos_sp: "Eventos SP (Casa Amauri e Quintal)", acess_sp: "Receitas acessórias SP", acess_campos: "Receitas acessórias Campos", acess_buzios: "Receitas acessórias Búzios", bambam: "Bam Bam Café", casa_amauri: "Casa Amauri e Quintal", catering: "RPE Catering", properties: "RPE Properties", empreendimentos: "RPE Empreendimentos", holding: "RPE Holding",
+  campos_hall: "Eventos Campos (Campos Hall e Catering)", eventos_sp: "Eventos SP (Casa Amauri e Quintal)", acess_sp: "Receitas acessórias SP", acess_campos: "Receitas acessórias Campos", acess_buzios: "Receitas acessórias Búzios", bambam: "Bam Bam Café", casa_amauri: "Casa Amauri e Quintal", catering: "Eventos Campos", properties: "RPE Properties", empreendimentos: "RPE Empreendimentos", holding: "RPE Holding",
 };
 const EMPRESAS = ["campos", "amauri", "mamma", "nami", "bambam", "casa_amauri", "catering", "properties", "empreendimentos", "holding"];
 const VISOES = ["grupo", "restaurantes", ...EMPRESAS];
