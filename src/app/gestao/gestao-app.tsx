@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import metasBi from "@/lib/gestao/metas_bi.json";
 import { Apresentacao } from "./apresentacao";
 import { DESAFIO, diaADia, frequencia } from "@/lib/gestao/material";
-import { KPI, KPIS, OPCOES_CAMPOS, POOL_CASA, POOL_CORP, POOL_SOCIO, TETO_SALARIOS, kpiValor, lideresFn, notasFn, simularFn, type Lider, type Nota } from "@/lib/gestao/metas";
+import { CAMPOS_REGIAO, KPI, KPIS, OPCOES_CAMPOS, POOL_CASA, POOL_CORP, POOL_SOCIO, TETO_SALARIOS, kpiValor, lideresFn, notasFn, simularFn, type Lider, type Nota } from "@/lib/gestao/metas";
 import {
   BONUS_PCT, CAT_NOME, CATS, CUSTO, DRE, MESES, UNIDADES, bonusFn, desviosFn, importarFn, inicParaMovs, iso, modeloFn, mondayOf, movsParaInic, pedeComentario,
   planoSemDividaFn, ponteSaldo, semanasFn, serie, somarFn, statusFn, total, ultimoFechado, type Cen, type Empresa, type Lacuna, type Movs,
@@ -883,9 +883,9 @@ function MatrizCasa({ c, docs, casa, setCasa }: { c: Calc; docs: Docs; casa: str
   const cols = [...daCasa, ...socios, ...corp];
   const doDoc = METAS_DOC[casa] ?? [];
   const kpis = [...doDoc, ...ORDEM_KPI.filter((k) => !doDoc.includes(k) && cols.some((l) => l.kpis.some(([x]) => x === k)))];
-  const peso = (l: Lider, k: string) => l.kpis.find(([x]) => x === k)?.[1] ?? 0;
+  const peso = (l: Lider, k: string) => { const t = l.kpis.find(([x]) => x === k); return !t || (t[2] && !t[2].includes(casa)) ? 0 : t[1]; };
   const corpDono = (k: string) => lideres.filter((l) => l.time === "corp" && peso(l, k) > 0).sort((a, b) => peso(b, k) - peso(a, k)).map((l) => l.nome)[0];
-  const vals = Object.fromEntries(kpis.map((k) => [k, kpiValor(k, [casa], c.views, metasBi, kpiReal)]));
+  const vals = Object.fromEntries(kpis.map((k) => [k, kpiValor(k, k === "lucro_regiao" ? CAMPOS_REGIAO : [casa], c.views, metasBi, kpiReal)]));
   const cor = (p: number) => (p === 0 ? "" : p >= 30 ? "bg-[#0071e3] text-white" : p >= 15 ? "bg-[#7ab8f5] text-white" : "bg-[#dcebfc] text-[#0b4f9c]");
   const grupoNome = (l: Lider) => (l.time === "socio" ? "Sócio" : l.time === "corp" ? "Corporativo" : l.papel);
   const opcoes: [string, string][] = [...CASAS_METAS, ["novos", "Novos negócios"]];
@@ -1052,10 +1052,10 @@ const fmtKpi = (k: string, v: number | null) => {
   if (v == null || !d) return "—";
   return d.unid === "rs" ? brl(v) : d.unid === "pct" ? pct(v, 1) : nf(0).format(v);
 };
-const CURTO: Record<string, string> = { ch_receita: "Campos Hall", r_servico: "Serviço", r_comida: "Comida", r_ambiente: "Ambiente", prime: "Prime cost", desp: "Estrutura e fixas", fat: "Faturamento", lucro: "Lucro", acur: "Estoque", nps: "NPS" };
+const CURTO: Record<string, string> = { lucro_regiao: "Lucro do grupo", garcom_venda: "Venda por garçom", garcom_nps: "NPS por garçom", ch_margem: "Margem CH", rescisoes: "Rescisões", quadro: "Quadro", nutri: "Nutricionista",  ch_receita: "Campos Hall", r_servico: "Serviço", r_comida: "Comida", r_ambiente: "Ambiente", prime: "Prime cost", desp: "Estrutura e fixas", fat: "Faturamento", lucro: "Lucro", acur: "Estoque", nps: "NPS" };
 const CASAS_KPI: [string, string][] = [["campos", "Mercearia Campos"], ["amauri", "Mercearia Amauri"], ["mamma", "Mamma Gorda"], ["nami", "NAMI"], ["bambam", "Bam Bam Café"], ["campos_hall", "Campos Hall"], ["grupo", "Grupo (corporativo)"], ["acess_sp", "Receitas acessórias SP"], ["acess_campos", "Receitas acessórias Campos"], ["acess_buzios", "Receitas acessórias Búzios"]];
 const KPIS_DA: Record<string, string[]> = { campos_hall: ["ch_receita", "ch_eventos", "ch_ocup", "ch_ticket", "ch_vazios", "ch_energia", "ch_top3", "ch_publico", "ch_merc", "ch_margem"], grupo: ["painel_d5", "obrig"], acess_sp: ["acess"], acess_campos: ["acess"], acess_buzios: ["acess"] };
-const KPIS_CASA = ["r_comida", "r_servico", "r_ambiente", "nps", "nutri", "acur", "ficha", "quadro", "extras", "dobras", "rescisoes"];
+const KPIS_CASA = ["r_comida", "r_servico", "r_ambiente", "nps", "nutri", "acur", "ficha", "quadro", "extras", "dobras", "rescisoes", "garcom_venda", "garcom_nps"];
 const TIME_NOME = { casa: "Casas", corp: "Corporativo", socio: "Sócios" } as const;
 
 function Barra({ v }: { v: number | null }) {
@@ -1263,7 +1263,7 @@ function DetalheLider({ n, docs, pending, save }: { n: Nota; docs: Docs; pending
           <tbody>
             {n.linhas.map((x) => (
               <tr key={x.k} className="border-t border-[#e8e8ed]">
-                <td className="py-1.5">{KPI[x.k].nome}{KPI[x.k].fonte === "manual" && x.meses ? <span className="text-[#86868b]"> · {x.meses} {x.meses === 1 ? "mês" : "meses"}</span> : null}</td>
+                <td className="py-1.5">{nomeMeta(n.lider, x.k)}{KPI[x.k].fonte === "manual" && x.meses ? <span className="text-[#86868b]"> · {x.meses} {x.meses === 1 ? "mês" : "meses"}</span> : null}</td>
                 <td className="px-2 py-1.5 text-right">{edit ? <input inputMode="decimal" className="w-14 rounded-[8px] bg-white px-2 py-1 text-right outline-none ring-[#0071e3] focus:ring-2" value={v[x.k] ?? ""} onChange={(e) => setV((o) => ({ ...o, [x.k]: e.target.value }))} /> : x.peso}</td>
                 <td className="px-2 py-1.5 text-right text-[#86868b]">{fmtKpi(x.k, x.piso)}</td>
                 <td className="px-2 py-1.5 text-right">{fmtKpi(x.k, x.meta)}</td>
@@ -1310,6 +1310,8 @@ function DetalheLider({ n, docs, pending, save }: { n: Nota; docs: Docs; pending
     </div>
   );
 }
+
+const nomeMeta = (l: Lider, k: string) => { const esc = l.kpis.find(([x]) => x === k)?.[2]; return esc ? `${KPI[k].nome} (${esc.map((c) => NOMES[c] ?? c).join(", ")})` : KPI[k].nome; };
 
 /* ---------- Material individual (uma página por líder, só com os dados dele) ---------- */
 function MaterialLider({ n, onClose }: { n: Nota; onClose: () => void }) {
@@ -1358,7 +1360,7 @@ function MaterialLider({ n, onClose }: { n: Nota; onClose: () => void }) {
             <tbody>
               {linhas.map((x) => (
                 <tr key={x.k} className="border-t border-[#f0f0f2]">
-                  <td className="py-2 font-medium">{KPI[x.k].nome}</td>
+                  <td className="py-2 font-medium">{nomeMeta(l, x.k)}</td>
                   <td className="px-2 py-2 text-right">{x.peso}</td>
                   <td className="px-2 py-2 text-right text-[#86868b]">{fmtKpi(x.k, x.piso)}</td>
                   <td className="px-2 py-2 text-right font-semibold">{fmtKpi(x.k, x.meta)}</td>

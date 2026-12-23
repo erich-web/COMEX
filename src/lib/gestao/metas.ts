@@ -16,6 +16,7 @@ export const KPIS: KpiDef[] = [
   { k: "desp", nome: "Estrutura e fixas", unid: "pct", melhor: "menor", fonte: "auto" },
   { k: "estrutura", nome: "Estrutura", unid: "pct", melhor: "menor", fonte: "auto" },
   { k: "fixas", nome: "Fixas", unid: "pct", melhor: "menor", fonte: "auto" },
+  { k: "lucro_regiao", nome: "Lucro do grupo Campos", unid: "rs", melhor: "maior", fonte: "auto" },
   { k: "margem", nome: "Margem líquida", unid: "pct", melhor: "maior", fonte: "auto" },
   { k: "imp", nome: "Alíquota efetiva de imposto", unid: "pct", melhor: "menor", fonte: "auto" },
   { k: "r_comida", nome: "Risposta: comida", unid: "pts", melhor: "maior", fonte: "manual" },
@@ -30,6 +31,8 @@ export const KPIS: KpiDef[] = [
   { k: "dobras", nome: "Dobras", unid: "pct", melhor: "menor", fonte: "manual", ajuda: "% do faturamento" },
   { k: "rescisoes", nome: "Rescisões", unid: "pct", melhor: "menor", fonte: "manual", ajuda: "% do faturamento" },
   { k: "ch_receita", nome: "Receita do Campos Hall", unid: "rs", melhor: "maior", fonte: "manual", escopo: "ch" },
+  { k: "garcom_venda", nome: "Garçons na meta de venda", unid: "pct", melhor: "maior", fonte: "manual", ajuda: "% dos garçons que bateram a meta individual de venda" },
+  { k: "garcom_nps", nome: "Garçons na meta de NPS", unid: "pct", melhor: "maior", fonte: "manual", ajuda: "% dos garçons com NPS individual na meta" },
   { k: "acess", nome: "Receitas acessórias", unid: "rs", melhor: "maior", fonte: "manual", escopo: "regiao", ajuda: "novos negócios, patrocínios, eventos fora das casas e parcerias que entraram no mês" },
   { k: "ch_eventos", nome: "Campos Hall: eventos no ano", unid: "n", melhor: "maior", fonte: "manual", escopo: "ch", acum: true, ajuda: "acumulado no ano" },
   { k: "ch_ocup", nome: "Campos Hall: ocupação", unid: "pct", melhor: "maior", fonte: "manual", escopo: "ch", acum: true, ajuda: "dias ocupados no ano ÷ 365, acumulado" },
@@ -45,9 +48,13 @@ export const KPIS: KpiDef[] = [
 ];
 export const KPI: Record<string, KpiDef> = Object.fromEntries(KPIS.map((k) => [k.k, k]));
 
-export type Lider = { id: string; nome: string; papel: string; time: "casa" | "corp" | "socio"; casas: string[]; cota: number; kpis: [string, number][]; diferido?: number };
+/** Meta, peso e, se a meta vale só para parte das casas da pessoa, quais casas. */
+export type KpiPeso = [string, number] | [string, number, string[]];
+export type Lider = { id: string; nome: string; papel: string; time: "casa" | "corp" | "socio"; casas: string[]; cota: number; kpis: KpiPeso[]; diferido?: number };
+/** Casas em que a meta é medida para a pessoa. */
+export const escopoDe = (l: Lider, k: string) => (l.kpis.find(([x]) => x === k)?.[2] as string[] | undefined) ?? l.casas;
 
-const CAMPOS_REGIAO = ["campos", "mamma", "bambam", "catering"];
+export const CAMPOS_REGIAO = ["campos", "mamma", "bambam", "catering"];
 const METRIA: [string, number][] = [["fat", 30], ["lucro", 20], ["r_servico", 15], ["nps", 10], ["cmo", 10], ["extras", 10], ["r_ambiente", 5]];
 const CHEF: [string, number][] = [["cmv", 30], ["r_comida", 20], ["ficha", 15], ["nutri", 15], ["lucro", 10], ["extras", 10]];
 const SOCIO: [string, number][] = [["lucro", 40], ["fat", 20], ["prime", 15], ["nps", 10], ["acess", 15]];
@@ -95,7 +102,12 @@ export const LIDERES: Lider[] = [
 ];
 
 /** As três formas de dividir Campos entre Felipe e Bruno. */
-export const OPCOES_CAMPOS: { k: "A" | "B" | "C"; nome: string; resumo: string; felipe: Partial<Lider>; bruno: Partial<Lider> }[] = [
+export const OPCOES_CAMPOS: { k: "A" | "B" | "C" | "D"; nome: string; resumo: string; felipe: Partial<Lider>; bruno: Partial<Lider> }[] = [
+  {
+    k: "D", nome: "Dono por casa, metas da região", resumo: "Felipe é dono do resultado da Mercearia Campos; Bruno de Mamma, Bam Bam, Campos Hall e Catering. Nas casas todas, Felipe responde por vendas, experiência, rescisões e quadro, e Bruno por qualidade, eficiência e custo. Parte da nota dos dois vem do lucro do grupo Campos, e o pool é a região dividida meio a meio.",
+    felipe: { casas: CAMPOS_REGIAO, cota: 0.5, kpis: [["lucro", 30, ["campos"]], ["lucro_regiao", 15], ["fat", 15], ["nps", 10], ["acess", 5], ["r_servico", 5], ["garcom_venda", 5], ["garcom_nps", 5], ["rescisoes", 5], ["quadro", 5]] },
+    bruno: { casas: CAMPOS_REGIAO, cota: 0.5, kpis: [["lucro", 25, ["mamma", "bambam", "catering"]], ["lucro_regiao", 15], ["prime", 20], ["desp", 10], ["r_comida", 10], ["nutri", 5], ["acur", 5], ["ch_receita", 5], ["ch_margem", 5]] },
+  },
   {
     k: "C", nome: "Donos juntos, com pesos", resumo: "Metade da nota é o lucro de Campos, igual para os dois. A outra metade puxa Felipe para vendas e Bruno para custos. O pool é dividido meio a meio.",
     felipe: { casas: CAMPOS_REGIAO, cota: 0.5, kpis: [["lucro", 45], ["fat", 20], ["acess", 15], ["ch_receita", 10], ["prime", 10]] },
@@ -129,7 +141,7 @@ export function lideresFn(prem: R[]): (Lider & { salario: number })[] {
     if (l.id === "bruno") x = { ...x, ...opc.bruno } as Lider;
     const o = P[`lider_${l.id}`];
     if (o) {
-      x = { ...x, cota: typeof o.cota === "number" ? o.cota : x.cota, kpis: x.kpis.map(([k, p]) => [k, typeof o[`peso_${k}`] === "number" ? o[`peso_${k}`] : p] as [string, number]) };
+      x = { ...x, cota: typeof o.cota === "number" ? o.cota : x.cota, kpis: x.kpis.map((t) => [t[0], typeof o[`peso_${t[0]}`] === "number" ? o[`peso_${t[0]}`] : t[1], ...(t[2] ? [t[2]] : [])] as KpiPeso) };
     }
     return { ...x, salario: Number(o?.salario ?? 0) || 0 };
   });
@@ -147,7 +159,7 @@ export function kpiValor(k: string, casas: string[], views: Record<string, Empre
     const s = (cat: string, cen: "orc" | "meta" | "fc") => es.reduce((a, e) => a + tot(cat === "ll" ? e.der.ll[cen] : e.cats[cat][cen]), 0);
     const rec = (cen: "orc" | "meta" | "fc") => s("receita", cen);
     if (k === "fat") return { meta: rec("meta"), piso: rec("orc"), real: rec("fc"), meses: 12 };
-    if (k === "lucro") return { meta: s("ll", "meta"), piso: s("ll", "orc"), real: s("ll", "fc"), meses: 12 };
+    if (k === "lucro" || k === "lucro_regiao") return { meta: s("ll", "meta"), piso: s("ll", "orc"), real: s("ll", "fc"), meses: 12 };
     if (k === "margem") {
       const m = (cen: "orc" | "meta" | "fc") => (rec(cen) ? s("ll", cen) / rec(cen) : null);
       const meta = m("meta"), orc = m("orc");
@@ -227,8 +239,8 @@ function poolDe(l: Lider, views: Record<string, Empresa>, cen: Cen): number {
 
 export function notasFn(lideres: (Lider & { salario: number })[], views: Record<string, Empresa>, bi: R, kpiReal: R[]): Nota[] {
   return lideres.map((l) => {
-    const linhas = l.kpis.map(([k, peso]) => {
-      const v = kpiValor(k, l.casas, views, bi, kpiReal);
+    const linhas = l.kpis.map(([k, peso, esc]) => {
+      const v = kpiValor(k, esc ?? l.casas, views, bi, kpiReal);
       return { k, peso, ...v, pts: pontos(k, v) };
     });
     const med = linhas.filter((x) => x.pts != null && x.peso > 0);
@@ -257,12 +269,14 @@ export function simularFn(casa: string, caminho: number, pts: Record<string, num
   const lucro = orcado + caminho * (meta - orcado);
   const excedente = Math.max(0, lucro - orcado);
   const ptLucro = pontos("lucro", { piso: orcado, meta, real: lucro }) ?? 0;
-  const ponto = (k: string) => (k === "lucro" ? ptLucro : pts[k] ?? 100);
+  const ponto = (k: string) => (k === "lucro" || k === "lucro_regiao" ? ptLucro : pts[k] ?? 100);
   const linhas = lideres
     .filter((l) => l.time === "corp" || l.casas.includes(casa))
     .map((l) => {
-      const pesoT = l.kpis.reduce((a, [, p]) => a + p, 0) || 1;
-      const nota = l.kpis.reduce((a, [k, p]) => a + p * ponto(k), 0) / pesoT;
+      // meta de lucro de outras casas da pessoa fica fora desta simulação
+      const ks = l.kpis.filter(([k, , esc]) => !(esc && k === "lucro" && !esc.includes(casa)));
+      const pesoT = ks.reduce((a, [, p]) => a + p, 0) || 1;
+      const nota = ks.reduce((a, [k, p]) => a + p * ponto(k), 0) / pesoT;
       const taxa = l.time === "casa" ? POOL_CASA : l.time === "corp" ? POOL_CORP : POOL_SOCIO;
       const pool = taxa * l.cota * excedente;
       const teto = l.salario > 0 ? TETO_SALARIOS * l.salario : null;

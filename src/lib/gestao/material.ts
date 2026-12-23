@@ -26,8 +26,8 @@ export const DESAFIO: Record<string, string> = {
   isabela: "Encher a baixa temporada e o Campos Hall: R$ 2,9 mi de receita no CH e evento em 3 dos 5 meses hoje vazios.",
   luiz: "São Paulo: a Amauri com prime de 61% e margem de 9%, e os Eventos SP (Casa Amauri e Quintal) começando do zero.",
   joao: "Búzios: a NAMI tem margem de 9% e temporada curta. O desafio é abrir receita fora da temporada.",
-  felipe: "As vendas de Campos: faturamento na meta, Campos Hall de R$ 2,4 mi para R$ 2,9 mi e as receitas acessórias da região.",
-  bruno: "Os custos de Campos: prime cost e estrutura no orçado nas três casas, com a baixa temporada sob controle.",
+  felipe: "Dono do resultado da Mercearia Campos, a maior casa do grupo (meta de R$ 34,6 mi). Na região inteira, puxar vendas e experiência: cada garçom com meta de venda e de NPS, e quadro e rescisões no limite.",
+  bruno: "Dono do resultado de Mamma Gorda, Bam Bam, Campos Hall e Catering. Na região inteira, responder por qualidade, eficiência e custo: prime cost, estrutura, comida e estoque no orçado.",
 };
 
 const DIA: Record<string, string[]> = {
@@ -50,7 +50,8 @@ export function diaADia(l: Lider): string[] {
 }
 
 export function frequencia(k: string): string {
-  if (["fat", "lucro", "cmv", "cmo", "prime", "desp", "imp"].includes(k)) return "Mensal, pelo DRE fechado até o dia 5";
+  if (k === "garcom_venda" || k === "garcom_nps") return "Mensal, por garçom";
+  if (["fat", "lucro", "lucro_regiao", "margem", "estrutura", "fixas", "cmv", "cmo", "prime", "desp", "imp"].includes(k)) return "Mensal, pelo DRE fechado até o dia 5";
   if (["r_comida", "r_servico", "r_ambiente", "nps", "quadro", "extras", "dobras", "rescisoes"].includes(k)) return "Mensal, com acompanhamento semanal";
   if (k === "nutri") return "Mensal, na visita da nutricionista";
   if (k === "acur") return "Mensal, no inventário";

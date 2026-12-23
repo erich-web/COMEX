@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, Maximize2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Empresa } from "@/lib/gestao/calc";
-import { KPI, LIDERES, POOL_CASA, POOL_CORP, POOL_SOCIO, TETO_SALARIOS, type Nota } from "@/lib/gestao/metas";
+import { KPI, LIDERES, POOL_CASA, POOL_CORP, POOL_SOCIO, TETO_SALARIOS, type KpiPeso, type Nota } from "@/lib/gestao/metas";
 
 const nf = (d: number) => new Intl.NumberFormat("pt-BR", { maximumFractionDigits: d, minimumFractionDigits: d });
 function brl(v: number) {
@@ -17,14 +17,14 @@ const pc = (v: number) => `${nf(0).format(v * 100)}%`;
 const soma = (s: (number | null)[]) => s.reduce((a: number, v) => a + (v ?? 0), 0);
 
 const CASAS: [string, string][] = [["campos", "Mercearia Campos"], ["mamma", "Mamma Gorda"], ["bambam", "Bam Bam Café"], ["amauri", "Mercearia Amauri"], ["nami", "NAMI"]];
-const PAPEIS: { nome: string; quem: string; kpis: [string, number][] }[] = [
+const PAPEIS: { nome: string; quem: string; kpis: KpiPeso[] }[] = [
   { nome: "Metria", quem: "Michel, Daniel, Vinicius, Igor, Marcio, Claudio, Luciano", kpis: LIDERES.find((l) => l.id === "michel")!.kpis },
   { nome: "Cozinha", quem: "Edinho, Mikael, Chico, Ju, Ernani, Claudi, Dani, Mauro", kpis: LIDERES.find((l) => l.id === "edinho")!.kpis },
   { nome: "Compras e estoque", quem: "Rosilene", kpis: LIDERES.find((l) => l.id === "rosilene")!.kpis },
 ];
 const CORP = ["deise", "rosiane", "marilia", "wesley", "isabela"].map((id) => LIDERES.find((l) => l.id === id)!);
 
-function Pesos({ kpis, escuro }: { kpis: [string, number][]; escuro?: boolean }) {
+function Pesos({ kpis, escuro }: { kpis: KpiPeso[]; escuro?: boolean }) {
   return (
     <ul className="space-y-2">
       {kpis.map(([k, p]) => (
