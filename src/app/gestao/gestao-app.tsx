@@ -1436,8 +1436,8 @@ function Conversa({ n, docs, onClose }: { n: Nota; docs: Docs; onClose: () => vo
   const l = n.lider;
   const { save, pending } = useSave();
   const [passo, setPasso] = useState(0);
-  const [verBonus, setVerBonus] = useState(false);
-  const [verLucro, setVerLucro] = useState(false);
+  // Erich (23/12): nesta etapa ninguém vê bônus em reais nem lucro da casa; fica para uma segunda etapa
+  const verBonus = false, verLucro = false;
   const [pesos, setPesos] = useState<Record<string, number>>(() => Object.fromEntries(n.linhas.map((x) => [x.k, x.peso])));
   const [obs, setObs] = useState("");
   const [salvo, setSalvo] = useState(false);
@@ -1458,8 +1458,7 @@ function Conversa({ n, docs, onClose }: { n: Nota; docs: Docs; onClose: () => vo
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e8e8ed] bg-white px-6 py-3">
         <div className="text-[15px] font-semibold">{l.nome} · {l.papel}{l.casas.length ? ` · ${l.casas.filter((x) => NOMES[x]).map((x) => NOMES[x]).join(", ")}` : ""}</div>
         <div className="flex flex-wrap items-center gap-4 text-[13px] text-[#6e6e73]">
-          <label className="inline-flex items-center gap-2"><input type="checkbox" checked={verBonus} onChange={(e) => setVerBonus(e.target.checked)} className="size-4 accent-[#0071e3]" /> Mostrar bônus em R$</label>
-          <label className="inline-flex items-center gap-2"><input type="checkbox" checked={verLucro} onChange={(e) => setVerLucro(e.target.checked)} className="size-4 accent-[#0071e3]" /> Mostrar lucro da casa</label>
+          <span>Sem bônus em reais e sem lucro da casa nesta etapa</span>
           <button onClick={onClose} aria-label="Fechar" className="h-9 rounded-full bg-[#f5f5f7] px-4 text-[14px] text-[#1d1d1f]">Fechar</button>
         </div>
       </div>
@@ -1479,7 +1478,7 @@ function Conversa({ n, docs, onClose }: { n: Nota; docs: Docs; onClose: () => vo
           {passo === 1 ? (
             <>
               <div className="text-[14px] font-semibold uppercase tracking-[0.08em] text-[#0071e3]">Suas metas sugeridas</div>
-              <p className="mt-3 text-[17px] text-[#424245]">Cada meta tem um piso, que vale 0 ponto, e um alvo, que vale 100. A sua nota é a média das metas, pelo peso de cada uma. {verBonus ? `Com tudo no alvo, o seu bônus no ano é de ${brl(n.bonus.meta)}.` : "O bônus só existe quando a casa passa do orçado, e a nota diz quanto dele é seu."}</p>
+              <p className="mt-3 text-[17px] text-[#424245]">Cada meta tem um piso, que vale 0 ponto, e um alvo, que vale 100. A sua nota é a média das metas, pelo peso de cada uma. {verBonus ? `Com tudo no alvo, o seu bônus no ano é de ${brl(n.bonus.meta)}.` : "Quanto mais perto do alvo, maior a sua nota, e é a nota que decide a sua parte quando a casa passa do orçado."}</p>
               <div className="mt-6 space-y-3">
                 {linhas.map((x) => (
                   <div key={x.k} className="rounded-[18px] bg-white p-5">

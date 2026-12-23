@@ -3,16 +3,16 @@
 import type { Lider } from "./metas";
 
 export const DESAFIO: Record<string, string> = {
-  michel: "Segurar a baixa temporada. No orçamento, janeiro, fevereiro, setembro e outubro fecham no prejuízo (fevereiro com CMO de 44%). A escala e os extras certos nesses meses, com serviço nota 95, decidem o ano.",
-  daniel: "Segurar a baixa temporada. No orçamento, janeiro, fevereiro, setembro e outubro fecham no prejuízo (fevereiro com CMO de 44%). A escala e os extras certos nesses meses, com serviço nota 95, decidem o ano.",
+  michel: "Segurar a baixa temporada. Janeiro, fevereiro, setembro e outubro são os meses mais difíceis do ano. A escala e os extras certos nesses meses, com serviço nota 95, decidem o ano.",
+  daniel: "Segurar a baixa temporada. Janeiro, fevereiro, setembro e outubro são os meses mais difíceis do ano. A escala e os extras certos nesses meses, com serviço nota 95, decidem o ano.",
   edinho: "CMV de 21% no ano, com fevereiro e março em 23%. Ficha técnica em 95% dos itens e desperdício sob controle na alta de maio a julho.",
   mikael: "CMV de 21% no ano, com fevereiro e março em 23%. Ficha técnica em 95% dos itens e desperdício sob controle na alta de maio a julho.",
   rosilene: "Estoque com 90% de acuracidade nas três casas de Campos e CMV no orçado. Comprar pelo consumo previsto, não pelo histórico.",
   vinicius: "O primeiro ano cheio da Mamma depois da obra. Levar o NPS de 58 para 80 e o faturamento a R$ 12 mi.",
   chico: "Risposta comida de 74 para cima com CMV de 22%. Prato no padrão em todos os turnos, com a casa no ritmo novo.",
   igor: "Baixar o prime cost de 58% para 52% sem perder o serviço nota 98. Fevereiro é o mês crítico (prime de 71%).",
-  marcio: "A Amauri tem o maior prime cost do grupo (61%) e janeiro fecha no vermelho. Receita de janeiro e fevereiro e CMO no orçado.",
-  claudio: "A Amauri tem o maior prime cost do grupo (61%) e janeiro fecha no vermelho. Receita de janeiro e fevereiro e CMO no orçado.",
+  marcio: "A Amauri tem o maior custo de comida mais equipe do grupo, e janeiro é o mês mais difícil. Vender bem em janeiro e fevereiro e manter a equipe no tamanho certo.",
+  claudio: "A Amauri tem o maior custo de comida mais equipe do grupo, e janeiro é o mês mais difícil. Vender bem em janeiro e fevereiro e manter a equipe no tamanho certo.",
   ju: "Levar o CMV de 31% em janeiro para 23% a partir de agosto. A meta da Amauri (CMV 2 p.p. menor) depende da cozinha. Nutricionista nota 95.",
   ernani: "Levar o CMV de 31% em janeiro para 23% a partir de agosto. A meta da Amauri (CMV 2 p.p. menor) depende da cozinha. Nutricionista nota 95.",
   claudi: "Levar o CMV de 31% em janeiro para 23% a partir de agosto. A meta da Amauri (CMV 2 p.p. menor) depende da cozinha. Nutricionista nota 95.",
