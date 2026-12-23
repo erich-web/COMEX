@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import metasBi from "@/lib/gestao/metas_bi.json";
 import { Apresentacao } from "./apresentacao";
 import { DESAFIO, diaADia, frequencia } from "@/lib/gestao/material";
-import { CAMPOS_REGIAO, KPI, KPIS, OPCOES_CAMPOS, POOL_CASA, POOL_CORP, POOL_SOCIO, TETO_SALARIOS, kpiValor, lideresFn, notasFn, simularFn, type Lider, type Nota } from "@/lib/gestao/metas";
+import { CAMPOS_REGIAO, EH_EVENTO, KPI, KPIS, OPCOES_CAMPOS, kpisParaTexto, type KpiPeso, POOL_CASA, POOL_CORP, POOL_SOCIO, TETO_SALARIOS, kpiValor, lideresFn, notasFn, simularFn, type Lider, type Nota } from "@/lib/gestao/metas";
 import {
   BONUS_PCT, CAT_NOME, CATS, CUSTO, DRE, MESES, UNIDADES, bonusFn, desviosFn, importarFn, inicParaMovs, iso, modeloFn, mondayOf, movsParaInic, pedeComentario,
   planoSemDividaFn, ponteSaldo, semanasFn, serie, somarFn, statusFn, total, ultimoFechado, type Cen, type Empresa, type Lacuna, type Movs,
@@ -23,7 +23,7 @@ type Tab = "geral" | "dre" | "caixa" | "metas" | "semanas" | "lancar" | "ajustes
 
 const NOMES: Record<string, string> = {
   grupo: "Grupo consolidado", restaurantes: "Restaurantes e eventos", campos: "Mercearia Campos", amauri: "Mercearia Amauri", mamma: "Mamma Gorda", nami: "NAMI",
-  campos_hall: "Campos Hall", acess_sp: "Receitas acessórias SP", acess_campos: "Receitas acessórias Campos", acess_buzios: "Receitas acessórias Búzios", bambam: "Bam Bam Café", casa_amauri: "Casa Amauri e Quintal", catering: "RPE Catering", properties: "RPE Properties", empreendimentos: "RPE Empreendimentos", holding: "RPE Holding",
+  campos_hall: "Eventos Campos (Campos Hall e Catering)", eventos_sp: "Eventos SP (Casa Amauri e Quintal)", acess_sp: "Receitas acessórias SP", acess_campos: "Receitas acessórias Campos", acess_buzios: "Receitas acessórias Búzios", bambam: "Bam Bam Café", casa_amauri: "Casa Amauri e Quintal", catering: "RPE Catering", properties: "RPE Properties", empreendimentos: "RPE Empreendimentos", holding: "RPE Holding",
 };
 const EMPRESAS = ["campos", "amauri", "mamma", "nami", "bambam", "casa_amauri", "catering", "properties", "empreendimentos", "holding"];
 const VISOES = ["grupo", "restaurantes", ...EMPRESAS];
@@ -798,13 +798,14 @@ function Caixa({ c, sel, setSel }: { c: Calc; sel: string; setSel: (s: string) =
 /* ---------- Metas por restaurante ---------- */
 // metas do documento METAS A&B 2027 do BI (Wesley), na ordem dele
 const METAS_REST = ["fat", "cmv", "cmo", "prime", "estrutura", "fixas", "margem", "extras", "dobras", "rescisoes", "quadro", "nps", "r_comida", "r_servico", "r_ambiente", "nutri", "acur", "ficha"];
+// Eventos SP e Eventos Campos: mesma lista (a do Campos Hall no documento do BI) e NPS
+const METAS_EV = ["ch_receita", "ch_eventos", "ch_ocup", "ch_ticket", "ch_vazios", "ch_energia", "ch_top3", "ch_publico", "ch_merc", "ch_margem", "nps"];
 const METAS_DOC: Record<string, string[]> = {
   campos: METAS_REST, amauri: METAS_REST, mamma: METAS_REST, bambam: METAS_REST, nami: METAS_REST,
-  casa_amauri: ["fat", "margem"],
-  catering: ["ch_receita", "ch_eventos", "ch_ocup", "ch_ticket", "ch_vazios", "ch_energia", "ch_top3", "ch_publico", "ch_merc", "ch_margem"],
+  casa_amauri: METAS_EV, catering: METAS_EV,
 };
 const CASAS_METAS: [string, string][] = [["campos", "Mercearia Campos"], ["mamma", "Mamma Gorda"], ["bambam", "Bam Bam Café"], ["amauri", "Mercearia Amauri"], ["nami", "NAMI"], ["casa_amauri", "Eventos SP"], ["catering", "Eventos Campos"]];
-const SUB_CASA: Record<string, string> = { casa_amauri: "Casa Amauri e Quintal do Amauri", catering: "RPE Catering e Campos Hall" };
+const SUB_CASA: Record<string, string> = { casa_amauri: "Casa Amauri e Quintal do Amauri. Margem menor por causa do aluguel", catering: "Campos Hall e RPE Catering. A receita do Campos Hall conta só aqui, fora das casas" };
 
 /* ---------- Metas com dono em aberto para os sócios ---------- */
 const SOCIOS_DONOS: [string, string][] = [["", "Em aberto"], ["Luiz", "Luiz"], ["Felipe", "Felipe"], ["Bruno", "Bruno"], ["João", "João"]];
@@ -821,7 +822,7 @@ function EscolherDono({ valor, onChange, disabled }: { valor: string; onChange: 
   );
 }
 
-function DonoDaCasa({ casa, docs }: { casa: string; docs: Docs }) {
+function DonoDaCasa({ casa, docs, sugerido }: { casa: string; docs: Docs; sugerido?: string }) {
   const { save, pending } = useSave();
   const p = docs.premissas.find((x) => x.id === casa);
   if (!p) return null;
@@ -829,7 +830,7 @@ function DonoDaCasa({ casa, docs }: { casa: string; docs: Docs }) {
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><div className="text-[15px] font-semibold">Dono das metas de {CASAS_METAS.find(([k]) => k === casa)?.[1]}</div><div className="text-[13px] text-[#86868b]">{p.dono ? `${p.dono} responde pela receita e pelo lucro.` : "Em aberto: um dos sócios pode assumir."}</div></div>
+        <div><div className="text-[15px] font-semibold">Dono das metas de {CASAS_METAS.find(([k]) => k === casa)?.[1]}</div><div className="text-[13px] text-[#86868b]">{p.dono ? `${p.dono} responde pela receita e pelo lucro.` : sugerido ? `Pelos pesos, ${sugerido} responde pelo lucro. Escolha para fixar.` : "Em aberto: um dos sócios pode assumir."} Os pesos de cada pessoa ficam na tabela abaixo.</div></div>
         <EscolherDono valor={String(p.dono ?? "")} onChange={set} disabled={pending} />
       </div>
     </Card>
@@ -876,14 +877,37 @@ function MatrizCasa({ c, docs, casa, setCasa }: { c: Calc; docs: Docs; casa: str
   const lideres = useMemo(() => lideresFn(docs.premissas), [docs.premissas]);
   const kpiReal = useMemo(() => docs.real_mes.filter((r) => r.tipo === "kpi"), [docs.real_mes]);
   const [comCorp, setComCorp] = useState(false);
+  const [editar, setEditar] = useState(false);
+  const { save, pending } = useSave();
   const donoEv = String(docs.premissas.find((x) => x.id === casa)?.dono ?? "");
   const daCasa = lideres.filter((l) => l.time === "casa" && l.casas.includes(casa));
   const socios = lideres.filter((l) => l.time === "socio" && l.casas.includes(casa));
   const corp = comCorp ? lideres.filter((l) => l.time === "corp") : [];
   const cols = [...daCasa, ...socios, ...corp];
   const doDoc = METAS_DOC[casa] ?? [];
-  const kpis = [...doDoc, ...ORDEM_KPI.filter((k) => !doDoc.includes(k) && cols.some((l) => l.kpis.some(([x]) => x === k)))];
-  const peso = (l: Lider, k: string) => { const t = l.kpis.find(([x]) => x === k); return !t || (t[2] && !t[2].includes(casa)) ? 0 : t[1]; };
+  // metas de eventos só aparecem nas unidades de eventos; a receita do Campos Hall não entra nas casas
+  const cabe = (k: string) => EH_EVENTO(casa) || KPI[k].escopo !== "ch";
+  const kpis = [...doDoc, ...ORDEM_KPI.filter((k) => !doDoc.includes(k) && cabe(k) && cols.some((l) => l.kpis.some(([x]) => x === k)))];
+  const peso = (l: Lider, k: string) => { const t = l.kpis.find(([x]) => x === k); return !t || !cabe(k) || (t[2] && !t[2].includes(casa)) ? 0 : t[1]; };
+  const somaL = (l: Lider) => l.kpis.reduce((a, t) => a + t[1], 0);
+  // grava a lista inteira de pesos da pessoa (0 tira a meta dela)
+  const mudarPeso = (l: Lider, k: string, txt: string) => {
+    const n = txt.trim() === "" ? 0 : toNum(txt);
+    if (n == null || n < 0 || n === peso(l, k)) return;
+    let ks: KpiPeso[] = l.kpis.map((t) => [...t] as KpiPeso);
+    const i = ks.findIndex(([x]) => x === k);
+    const t = i >= 0 ? ks[i] : null;
+    if (t && t[2] && !t[2].includes(casa)) {
+      // meta com casas definidas: liga ou desliga esta casa, mantendo o peso
+      ks[i] = n > 0 ? [k, n, [...t[2], casa]] : t;
+    } else if (n === 0) ks = ks.filter(([x]) => x !== k);
+    else if (t) ks[i] = t[2] ? [k, n, t[2]] : [k, n];
+    else ks.push([k, n]);
+    const ex: Row = { ...(docs.premissas.find((x) => x.id === `lider_${l.id}`) ?? {}), tipo: "lider", kpis: kpisParaTexto(ks) };
+    for (const key of Object.keys(ex)) if (key.startsWith("peso_")) delete ex[key];
+    delete ex.id;
+    save("premissas", `lider_${l.id}`, ex);
+  };
   const corpDono = (k: string) => lideres.filter((l) => l.time === "corp" && peso(l, k) > 0).sort((a, b) => peso(b, k) - peso(a, k)).map((l) => l.nome)[0];
   const vals = Object.fromEntries(kpis.map((k) => [k, kpiValor(k, k === "lucro_regiao" ? CAMPOS_REGIAO : [casa], c.views, metasBi, kpiReal)]));
   const cor = (p: number) => (p === 0 ? "" : p >= 30 ? "bg-[#0071e3] text-white" : p >= 15 ? "bg-[#7ab8f5] text-white" : "bg-[#dcebfc] text-[#0b4f9c]");
@@ -895,9 +919,11 @@ function MatrizCasa({ c, docs, casa, setCasa }: { c: Calc; docs: Docs; casa: str
       <div className="flex flex-wrap items-center gap-3">
         <Segmented value={casa} onChange={setCasa} options={opcoes} />
       </div>
-      {SUB_CASA[casa] ? <DonoDaCasa casa={casa} docs={docs} /> : null}
-      <div className="flex flex-wrap items-center gap-3">
+      <DonoDaCasa casa={casa} docs={docs} sugerido={socios.filter((l) => peso(l, "lucro") > 0).sort((a, b) => peso(b, "lucro") - peso(a, "lucro"))[0]?.nome} />
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <label className="inline-flex items-center gap-2 text-[14px] text-[#6e6e73]"><input type="checkbox" checked={comCorp} onChange={(e) => setComCorp(e.target.checked)} className="size-4 accent-[#0071e3]" /> Mostrar o corporativo</label>
+        <label className="inline-flex items-center gap-2 text-[14px] text-[#6e6e73]"><input type="checkbox" checked={editar} onChange={(e) => setEditar(e.target.checked)} className="size-4 accent-[#0071e3]" /> Editar pesos</label>
+        {editar ? <span className="text-[13px] text-[#86868b]">Digite o peso e saia da célula para salvar. Peso numa célula vazia põe a pessoa na meta; 0 tira. {pending ? "Salvando…" : ""}</span> : null}
       </div>
       <Card flush title={`Quem responde por cada meta · ${CASAS_METAS.find(([k]) => k === casa)?.[1] ?? NOMES[casa]}`} sub={`${SUB_CASA[casa] ? SUB_CASA[casa] + ". " : ""}Cada coluna é uma pessoa e soma 100. Quanto mais forte o azul, maior o peso daquela meta na nota dela. Na direita, o dono principal de cada meta.`}>
         <div className="overflow-x-auto">
@@ -911,6 +937,7 @@ function MatrizCasa({ c, docs, casa, setCasa }: { c: Calc; docs: Docs; casa: str
                   <th key={l.id} className="w-[76px] px-1 pb-2 text-center align-bottom">
                     <div className="text-[14px] font-semibold text-[#1d1d1f]">{l.nome}</div>
                     <div className="text-[11px] font-normal leading-tight text-[#86868b]">{grupoNome(l)}</div>
+                    {editar ? <div className={cn("text-[11px] font-medium", Math.abs(somaL(l) - 100) > 0.5 ? "text-[#c93400]" : "text-[#248a3d]")}>soma {nf(0).format(somaL(l))}</div> : null}
                   </th>
                 ))}
                 <th className="min-w-[140px] pb-2 pl-3 pr-5 text-left align-bottom font-medium text-[#86868b] sm:pr-6">Dono principal</th>
@@ -929,16 +956,18 @@ function MatrizCasa({ c, docs, casa, setCasa }: { c: Calc; docs: Docs; casa: str
                       <div className="text-[11px] text-[#86868b]">{KPI[k].fonte === "auto" ? "automático, do DRE" : "lançado todo mês"}{doDoc.length && !doDoc.includes(k) ? " · fora do documento do BI" : ""}</div>
                     </td>
                     <td className="border-t border-[#f0f0f2] px-2 py-2 text-right text-[#86868b]">{fmtKpi(k, v.piso)}</td>
-                    <td className="border-t border-[#f0f0f2] px-2 py-2 text-right font-medium">{fmtKpi(k, v.meta)}</td>
+                    <td className="border-t border-[#f0f0f2] px-2 py-2 text-right font-medium">{v.meta == null ? <span className="font-normal text-[#c93400]">a definir</span> : fmtKpi(k, v.meta)}</td>
                     {cols.map((l) => {
                       const p = peso(l, k);
                       return (
                         <td key={l.id} className="border-t border-[#f0f0f2] p-1 text-center">
-                          {p ? <span className={cn("inline-flex h-8 w-12 items-center justify-center rounded-[8px] text-[13px] font-semibold", cor(p))}>{p}</span> : <span className="text-[#d2d2d7]">·</span>}
+                          {editar ? (
+                            <input key={`${l.id}-${k}-${p}`} aria-label={`Peso de ${l.nome} em ${KPI[k].nome}`} inputMode="decimal" defaultValue={p ? String(p) : ""} disabled={pending} onBlur={(e) => mudarPeso(l, k, e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} className={cn("h-8 w-12 rounded-[8px] text-center text-[13px] font-semibold outline-none ring-[#0071e3] focus:ring-2", p ? cor(p) : "bg-[#f5f5f7]")} />
+                          ) : p ? <span className={cn("inline-flex h-8 w-12 items-center justify-center rounded-[8px] text-[13px] font-semibold", cor(p))}>{p}</span> : <span className="text-[#d2d2d7]">·</span>}
                         </td>
                       );
                     })}
-                    <td className={cn("border-t border-[#f0f0f2] py-2 pl-3 pr-5 text-[14px] font-medium sm:pr-6", SUB_CASA[casa] && !donoEv && "text-[#c93400]")}>{SUB_CASA[casa] ? donoEv || "em aberto" : donos.join(", ")}</td>
+                    <td className={cn("border-t border-[#f0f0f2] py-2 pl-3 pr-5 text-[14px] font-medium sm:pr-6", SUB_CASA[casa] && !donoEv && !cols.some((l) => peso(l, k) > 0) && "text-[#c93400]")}>{SUB_CASA[casa] && !cols.some((l) => peso(l, k) > 0) ? donoEv || "em aberto" : donos.join(", ")}</td>
                   </tr>
                 );
               })}
@@ -954,7 +983,7 @@ function MatrizCasa({ c, docs, casa, setCasa }: { c: Calc; docs: Docs; casa: str
           </table>
         </div>
       </Card>
-      <p className="px-1 text-[13px] text-[#86868b]">Piso é o orçado (vale 0 ponto) e meta é o alvo (vale 100). Todas as metas do documento METAS A&B 2027 do BI aparecem aqui; as financeiras usam os valores definidos por Erich, as demais os do documento. Para mudar um peso, abra a pessoa em “Por líder”.</p>
+      <p className="px-1 text-[13px] text-[#86868b]">Piso é o orçado (vale 0 ponto) e meta é o alvo (vale 100). Todas as metas do documento METAS A&B 2027 do BI aparecem aqui; as financeiras usam os valores definidos por Erich, as demais os do documento. Para mudar um peso, marque “Editar pesos”; a soma de cada pessoa aparece no topo da coluna e o simulador e o material individual acompanham.</p>
     </>
   );
 }
@@ -1052,9 +1081,9 @@ const fmtKpi = (k: string, v: number | null) => {
   if (v == null || !d) return "—";
   return d.unid === "rs" ? brl(v) : d.unid === "pct" ? pct(v, 1) : nf(0).format(v);
 };
-const CURTO: Record<string, string> = { lucro_regiao: "Lucro do grupo", garcom_venda: "Venda por garçom", garcom_nps: "NPS por garçom", ch_margem: "Margem CH", rescisoes: "Rescisões", quadro: "Quadro", nutri: "Nutricionista",  ch_receita: "Campos Hall", r_servico: "Serviço", r_comida: "Comida", r_ambiente: "Ambiente", prime: "Prime cost", desp: "Estrutura e fixas", fat: "Faturamento", lucro: "Lucro", acur: "Estoque", nps: "NPS" };
-const CASAS_KPI: [string, string][] = [["campos", "Mercearia Campos"], ["amauri", "Mercearia Amauri"], ["mamma", "Mamma Gorda"], ["nami", "NAMI"], ["bambam", "Bam Bam Café"], ["campos_hall", "Campos Hall"], ["grupo", "Grupo (corporativo)"], ["acess_sp", "Receitas acessórias SP"], ["acess_campos", "Receitas acessórias Campos"], ["acess_buzios", "Receitas acessórias Búzios"]];
-const KPIS_DA: Record<string, string[]> = { campos_hall: ["ch_receita", "ch_eventos", "ch_ocup", "ch_ticket", "ch_vazios", "ch_energia", "ch_top3", "ch_publico", "ch_merc", "ch_margem"], grupo: ["painel_d5", "obrig"], acess_sp: ["acess"], acess_campos: ["acess"], acess_buzios: ["acess"] };
+const CURTO: Record<string, string> = { lucro_regiao: "Lucro do grupo", garcom_venda: "Venda por garçom", garcom_nps: "NPS por garçom", ch_margem: "Margem dos eventos", rescisoes: "Rescisões", quadro: "Quadro", nutri: "Nutricionista",  ch_receita: "Receita de eventos", r_servico: "Serviço", r_comida: "Comida", r_ambiente: "Ambiente", prime: "Prime cost", desp: "Estrutura e fixas", fat: "Faturamento", lucro: "Lucro", acur: "Estoque", nps: "NPS" };
+const CASAS_KPI: [string, string][] = [["campos", "Mercearia Campos"], ["amauri", "Mercearia Amauri"], ["mamma", "Mamma Gorda"], ["nami", "NAMI"], ["bambam", "Bam Bam Café"], ["campos_hall", "Eventos Campos"], ["eventos_sp", "Eventos SP"], ["grupo", "Grupo (corporativo)"], ["acess_sp", "Receitas acessórias SP"], ["acess_campos", "Receitas acessórias Campos"], ["acess_buzios", "Receitas acessórias Búzios"]];
+const KPIS_DA: Record<string, string[]> = { campos_hall: METAS_EV, eventos_sp: METAS_EV, grupo: ["painel_d5", "obrig"], acess_sp: ["acess"], acess_campos: ["acess"], acess_buzios: ["acess"] };
 const KPIS_CASA = ["r_comida", "r_servico", "r_ambiente", "nps", "nutri", "acur", "ficha", "quadro", "extras", "dobras", "rescisoes", "garcom_venda", "garcom_nps"];
 const TIME_NOME = { casa: "Casas", corp: "Corporativo", socio: "Sócios" } as const;
 
@@ -1198,7 +1227,7 @@ function Metas({ c, docs }: { c: Calc; docs: Docs }) {
       </>
       ) : null}
 
-      <Card title="Lançar indicadores do mês" sub="Risposta, NPS, nutricionista, estoque, ficha técnica, pessoas e Campos Hall. Financeiro vem sozinho do DRE.">
+      <Card title="Lançar indicadores do mês" sub="Risposta, NPS, nutricionista, estoque, ficha técnica, pessoas e eventos. Financeiro vem sozinho do DRE.">
         <div className="mb-4 flex flex-wrap gap-3">
           <Seletor value={casa} onChange={setCasa} opcoes={CASAS_KPI.map(([v]) => v)} />
           <div className="relative inline-block">
@@ -1211,7 +1240,7 @@ function Metas({ c, docs }: { c: Calc; docs: Docs }) {
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {campos.map((f) => {
             const d = KPI[f];
-            const metaBi = casa === "campos_hall" ? metasBi.casas.campos_hall?.ch_receita?.m?.[mes - 1] : (metasBi.casas as any)[casa]?.[f]?.m?.[mes - 1];
+            const metaBi = f === "ch_receita" ? (metasBi.casas as any)[casa]?.ch_receita?.m?.[mes - 1] : (metasBi.casas as any)[casa]?.[f]?.m?.[mes - 1];
             return (
               <Field key={f} label={`${d.nome}${d.unid === "pct" ? " (%)" : d.unid === "rs" ? " (R$)" : ""}`}>
                 <input inputMode="decimal" className={inputCls} value={vals[f] ?? ""} onChange={(ev) => setVals((v) => ({ ...v, [f]: ev.target.value }))} placeholder={metaBi != null ? `meta ${d.unid === "pct" ? nf(1).format(metaBi * 100) : nf(0).format(metaBi)}` : d.ajuda ?? ""} />

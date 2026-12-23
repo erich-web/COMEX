@@ -30,19 +30,19 @@ export const KPIS: KpiDef[] = [
   { k: "extras", nome: "Extras", unid: "pct", melhor: "menor", fonte: "manual", ajuda: "% do faturamento" },
   { k: "dobras", nome: "Dobras", unid: "pct", melhor: "menor", fonte: "manual", ajuda: "% do faturamento" },
   { k: "rescisoes", nome: "Rescisões", unid: "pct", melhor: "menor", fonte: "manual", ajuda: "% do faturamento" },
-  { k: "ch_receita", nome: "Receita do Campos Hall", unid: "rs", melhor: "maior", fonte: "manual", escopo: "ch" },
+  { k: "ch_receita", nome: "Eventos: receita", unid: "rs", melhor: "maior", fonte: "manual", escopo: "ch" },
   { k: "garcom_venda", nome: "Garçons na meta de venda", unid: "pct", melhor: "maior", fonte: "manual", ajuda: "% dos garçons que bateram a meta individual de venda" },
   { k: "garcom_nps", nome: "Garçons na meta de NPS", unid: "pct", melhor: "maior", fonte: "manual", ajuda: "% dos garçons com NPS individual na meta" },
   { k: "acess", nome: "Receitas acessórias", unid: "rs", melhor: "maior", fonte: "manual", escopo: "regiao", ajuda: "novos negócios, patrocínios, eventos fora das casas e parcerias que entraram no mês" },
-  { k: "ch_eventos", nome: "Campos Hall: eventos no ano", unid: "n", melhor: "maior", fonte: "manual", escopo: "ch", acum: true, ajuda: "acumulado no ano" },
-  { k: "ch_ocup", nome: "Campos Hall: ocupação", unid: "pct", melhor: "maior", fonte: "manual", escopo: "ch", acum: true, ajuda: "dias ocupados no ano ÷ 365, acumulado" },
-  { k: "ch_ticket", nome: "Campos Hall: ticket médio por evento", unid: "rs", melhor: "maior", fonte: "manual", escopo: "ch", acum: true, ajuda: "média do ano" },
-  { k: "ch_vazios", nome: "Campos Hall: meses sem evento", unid: "n", melhor: "menor", fonte: "manual", escopo: "ch", acum: true, ajuda: "acumulado no ano" },
-  { k: "ch_energia", nome: "Campos Hall: energia cobrada", unid: "pct", melhor: "maior", fonte: "manual", escopo: "ch", ajuda: "% da locação" },
-  { k: "ch_top3", nome: "Campos Hall: peso dos 3 maiores eventos", unid: "pct", melhor: "menor", fonte: "manual", escopo: "ch", acum: true, ajuda: "% da receita do ano" },
-  { k: "ch_publico", nome: "Campos Hall: eventos com público estimado", unid: "pct", melhor: "maior", fonte: "manual", escopo: "ch" },
-  { k: "ch_merc", nome: "Campos Hall: eventos na Mercearia", unid: "rs", melhor: "maior", fonte: "manual", escopo: "ch", acum: true, ajuda: "R$ acumulado no ano" },
-  { k: "ch_margem", nome: "Campos Hall: margem dos eventos", unid: "pct", melhor: "maior", fonte: "manual", escopo: "ch" },
+  { k: "ch_eventos", nome: "Eventos: quantos no ano", unid: "n", melhor: "maior", fonte: "manual", escopo: "ch", acum: true, ajuda: "acumulado no ano" },
+  { k: "ch_ocup", nome: "Eventos: ocupação do espaço", unid: "pct", melhor: "maior", fonte: "manual", escopo: "ch", acum: true, ajuda: "dias ocupados no ano ÷ 365, acumulado" },
+  { k: "ch_ticket", nome: "Eventos: ticket médio", unid: "rs", melhor: "maior", fonte: "manual", escopo: "ch", acum: true, ajuda: "média do ano" },
+  { k: "ch_vazios", nome: "Eventos: meses sem evento", unid: "n", melhor: "menor", fonte: "manual", escopo: "ch", acum: true, ajuda: "acumulado no ano" },
+  { k: "ch_energia", nome: "Eventos: energia cobrada", unid: "pct", melhor: "maior", fonte: "manual", escopo: "ch", ajuda: "% da locação" },
+  { k: "ch_top3", nome: "Eventos: peso dos 3 maiores eventos", unid: "pct", melhor: "menor", fonte: "manual", escopo: "ch", acum: true, ajuda: "% da receita do ano" },
+  { k: "ch_publico", nome: "Eventos: com público estimado", unid: "pct", melhor: "maior", fonte: "manual", escopo: "ch" },
+  { k: "ch_merc", nome: "Eventos: dentro do restaurante", unid: "rs", melhor: "maior", fonte: "manual", escopo: "ch", acum: true, ajuda: "R$ acumulado no ano" },
+  { k: "ch_margem", nome: "Eventos: margem", unid: "pct", melhor: "maior", fonte: "manual", escopo: "ch" },
   { k: "painel_d5", nome: "Realizado no painel até o dia 5", unid: "pct", melhor: "maior", fonte: "manual", escopo: "grupo", ajuda: "100% se fechou no prazo" },
   { k: "obrig", nome: "Obrigações fiscais em dia", unid: "pct", melhor: "maior", fonte: "manual", escopo: "grupo", ajuda: "% das guias e entregas no prazo" },
 ];
@@ -141,14 +141,34 @@ export function lideresFn(prem: R[]): (Lider & { salario: number })[] {
     if (l.id === "bruno") x = { ...x, ...opc.bruno } as Lider;
     const o = P[`lider_${l.id}`];
     if (o) {
+      if (typeof o.kpis === "string" && o.kpis.trim()) x = { ...x, kpis: textoParaKpis(o.kpis) };
       x = { ...x, cota: typeof o.cota === "number" ? o.cota : x.cota, kpis: x.kpis.map((t) => [t[0], typeof o[`peso_${t[0]}`] === "number" ? o[`peso_${t[0]}`] : t[1], ...(t[2] ? [t[2]] : [])] as KpiPeso) };
     }
     return { ...x, salario: Number(o?.salario ?? 0) || 0 };
   });
 }
 
+/** Lista de pesos salva no painel: "lucro:30@campos,fat:15". */
+export function kpisParaTexto(ks: KpiPeso[]): string {
+  return ks.map((t) => `${t[0]}:${t[1]}${t[2] ? "@" + t[2].join("|") : ""}`).join(",");
+}
+export function textoParaKpis(txt: string): KpiPeso[] {
+  return txt.split(",").map((p) => p.trim()).filter(Boolean).flatMap((p) => {
+    const [kp, esc] = p.split("@");
+    const [k, v] = kp.split(":");
+    const n = Number(v);
+    if (!KPI[k] || !Number.isFinite(n) || n <= 0) return [];
+    return [esc ? [k, n, esc.split("|").filter(Boolean)] : [k, n]] as KpiPeso[];
+  });
+}
+
 type Cen = "fc" | "meta";
 const tot = (s: (number | null)[]) => s.reduce((a: number, v) => a + (v ?? 0), 0);
+
+/** Unidades de eventos: a entidade do DRE e a chave das metas lançadas. */
+export const UNIDADE_EV: Record<string, string> = { catering: "campos_hall", casa_amauri: "eventos_sp" };
+export const EH_EVENTO = (casa: string) => casa in UNIDADE_EV;
+const unidadeEv = (casas: string[]) => (casas.includes("casa_amauri") && !casas.includes("catering") ? "eventos_sp" : "campos_hall");
 
 /** Meta, piso e realizado (ano projetado) de um KPI para um conjunto de casas. */
 export function kpiValor(k: string, casas: string[], views: Record<string, Empresa>, bi: R, kpiReal: R[]): { meta: number | null; piso: number | null; real: number | null; meses: number } {
@@ -172,7 +192,8 @@ export function kpiValor(k: string, casas: string[], views: Record<string, Empre
     return { meta, piso, real: p("fc"), meses: 12 };
   }
   // manual: metas do BI e realizado lançado no painel
-  const escopo = d.escopo === "ch" ? ["campos_hall"] : d.escopo === "grupo" ? ["grupo"] : casas.length ? casas.filter((c) => bi.casas[c]) : ["grupo"];
+  const u = unidadeEv(casas);
+  const escopo = d.escopo === "ch" ? [u] : d.escopo === "grupo" ? ["grupo"] : casas.length ? casas.map((c) => UNIDADE_EV[c] ?? c).filter((c) => bi.casas[c]) : ["grupo"];
   const regs = (kpiReal || []).filter((r) => escopo.includes(r.casa) && r[k] != null && r[k] !== "");
   if (k === "acess") {
     const regs2 = Object.entries(ACESS_REGIAO).filter(([, r]) => (casas.length ? casas : RESTAURANTES).includes(r.casa));
@@ -184,14 +205,14 @@ export function kpiValor(k: string, casas: string[], views: Record<string, Empre
     return { meta: metaAno * f, piso: metaAno * f * 0.7, real: rr.length ? rr.reduce((a, r) => a + Number(r.acess), 0) : null, meses: ms.length };
   }
   if (k === "ch_receita") {
-    const b = bi.casas.campos_hall?.ch_receita;
+    const b = bi.casas[u]?.ch_receita;
     if (!b) return { meta: null, piso: null, real: null, meses: 0 };
     const ms = Array.from(new Set(regs.map((r) => Number(r.mes))));
     const pisoM = ms.reduce((a, m) => a + b.m[m - 1], 0), f = b.meta_ano / b.ano;
     return ms.length ? { meta: pisoM * f, piso: pisoM, real: regs.reduce((a, r) => a + Number(r[k]), 0), meses: ms.length } : { meta: b.meta_ano, piso: b.ano, real: null, meses: 0 };
   }
   if (d.escopo === "ch" && k !== "ch_receita") {
-    const b = bi.casas.campos_hall?.[k];
+    const b = bi.casas[u]?.[k];
     if (!b || typeof b.ano !== "number") return { meta: null, piso: null, real: null, meses: 0 };
     const ordenados = [...regs].sort((a, c) => Number(a.mes) - Number(c.mes));
     const real = !ordenados.length ? null : d.acum ? Number(ordenados[ordenados.length - 1][k]) : ordenados.reduce((a, r) => a + Number(r[k]), 0) / ordenados.length;
