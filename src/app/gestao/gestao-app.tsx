@@ -10,6 +10,7 @@ import { toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import metasBi from "@/lib/gestao/metas_bi.json";
 import { Apresentacao } from "./apresentacao";
+import { DESAFIO, diaADia, frequencia } from "@/lib/gestao/material";
 import { KPI, KPIS, OPCOES_CAMPOS, POOL_CASA, POOL_CORP, POOL_SOCIO, TETO_SALARIOS, kpiValor, lideresFn, notasFn, simularFn, type Lider, type Nota } from "@/lib/gestao/metas";
 import {
   BONUS_PCT, CAT_NOME, CATS, CUSTO, DRE, MESES, UNIDADES, bonusFn, desviosFn, importarFn, inicParaMovs, iso, modeloFn, mondayOf, movsParaInic, pedeComentario,
@@ -22,7 +23,7 @@ type Tab = "geral" | "dre" | "caixa" | "metas" | "semanas" | "lancar" | "ajustes
 
 const NOMES: Record<string, string> = {
   grupo: "Grupo consolidado", restaurantes: "Restaurantes e eventos", campos: "Mercearia Campos", amauri: "Mercearia Amauri", mamma: "Mamma Gorda", nami: "NAMI",
-  campos_hall: "Campos Hall", bambam: "Bam Bam Café", casa_amauri: "Casa Amauri e Quintal", catering: "RPE Catering", properties: "RPE Properties", empreendimentos: "RPE Empreendimentos", holding: "RPE Holding",
+  campos_hall: "Campos Hall", acess_sp: "Receitas acessórias SP", acess_campos: "Receitas acessórias Campos", acess_buzios: "Receitas acessórias Búzios", bambam: "Bam Bam Café", casa_amauri: "Casa Amauri e Quintal", catering: "RPE Catering", properties: "RPE Properties", empreendimentos: "RPE Empreendimentos", holding: "RPE Holding",
 };
 const EMPRESAS = ["campos", "amauri", "mamma", "nami", "bambam", "casa_amauri", "catering", "properties", "empreendimentos", "holding"];
 const VISOES = ["grupo", "restaurantes", ...EMPRESAS];
@@ -1042,8 +1043,8 @@ const fmtKpi = (k: string, v: number | null) => {
   return d.unid === "rs" ? brl(v) : d.unid === "pct" ? pct(v, 1) : nf(0).format(v);
 };
 const CURTO: Record<string, string> = { ch_receita: "Campos Hall", r_servico: "Serviço", r_comida: "Comida", r_ambiente: "Ambiente", prime: "Prime cost", desp: "Estrutura e fixas", fat: "Faturamento", lucro: "Lucro", acur: "Estoque", nps: "NPS" };
-const CASAS_KPI: [string, string][] = [["campos", "Mercearia Campos"], ["amauri", "Mercearia Amauri"], ["mamma", "Mamma Gorda"], ["nami", "NAMI"], ["bambam", "Bam Bam Café"], ["campos_hall", "Campos Hall"], ["grupo", "Grupo (corporativo)"]];
-const KPIS_DA: Record<string, string[]> = { campos_hall: ["ch_receita"], grupo: ["painel_d5", "obrig"] };
+const CASAS_KPI: [string, string][] = [["campos", "Mercearia Campos"], ["amauri", "Mercearia Amauri"], ["mamma", "Mamma Gorda"], ["nami", "NAMI"], ["bambam", "Bam Bam Café"], ["campos_hall", "Campos Hall"], ["grupo", "Grupo (corporativo)"], ["acess_sp", "Receitas acessórias SP"], ["acess_campos", "Receitas acessórias Campos"], ["acess_buzios", "Receitas acessórias Búzios"]];
+const KPIS_DA: Record<string, string[]> = { campos_hall: ["ch_receita"], grupo: ["painel_d5", "obrig"], acess_sp: ["acess"], acess_campos: ["acess"], acess_buzios: ["acess"] };
 const KPIS_CASA = ["r_comida", "r_servico", "r_ambiente", "nps", "nutri", "acur", "ficha", "quadro", "extras", "dobras", "rescisoes"];
 const TIME_NOME = { casa: "Casas", corp: "Corporativo", socio: "Sócios" } as const;
 
@@ -1228,6 +1229,7 @@ function Metas({ c, docs }: { c: Calc; docs: Docs }) {
 
 function DetalheLider({ n, docs, pending, save }: { n: Nota; docs: Docs; pending: boolean; save: (c: string, id: string, d: Row, ok?: () => void) => void }) {
   const [edit, setEdit] = useState(false);
+  const [material, setMaterial] = useState(false);
   const [v, setV] = useState<Record<string, string>>({});
   const abrirEdicao = () => {
     setV({ cota: show(Math.round(n.lider.cota * 1000) / 10), salario: n.lider.salario ? show(n.lider.salario) : "", ...Object.fromEntries(n.linhas.map((x) => [x.k, show(x.peso)])) });
@@ -1290,8 +1292,80 @@ function DetalheLider({ n, docs, pending, save }: { n: Nota; docs: Docs; pending
             <span>{n.teto != null ? `Teto: ${brl(n.teto)}` : "Sem salário informado, sem teto"}</span>
             {n.lider.diferido ? <span>Metade paga depois do balanço</span> : null}
             <button className="text-[#0071e3] hover:underline" onClick={abrirEdicao}>Ajustar pesos, cota e salário</button>
+            <button className="font-medium text-[#0071e3] hover:underline" onClick={() => setMaterial(true)}>Material individual</button>
           </>
         )}
+      </div>
+      {material ? <MaterialLider n={n} onClose={() => setMaterial(false)} /> : null}
+    </div>
+  );
+}
+
+/* ---------- Material individual (uma página por líder, só com os dados dele) ---------- */
+function MaterialLider({ n, onClose }: { n: Nota; onClose: () => void }) {
+  const l = n.lider;
+  const taxa = l.time === "casa" ? POOL_CASA : l.time === "corp" ? POOL_CORP : POOL_SOCIO;
+  const por100 = taxa * l.cota * 100000;
+  const onde = l.time === "casa" ? `do lucro acima do orçado ${l.casas.length > 1 ? "das casas " + l.casas.map((x) => NOMES[x]).join(", ") : "da " + NOMES[l.casas[0]]}` : l.time === "corp" ? "do lucro acima do orçado dos restaurantes" : "do lucro acima do orçado da sua região";
+  const linhas = [...n.linhas].sort((a, b) => b.peso - a.peso);
+  const top = linhas[0];
+  const vendas = linhas.find((x) => KPI[x.k].unid === "rs");
+  return (
+    <div role="dialog" aria-label={`Material de ${l.nome}`} className="fixed inset-0 z-50 overflow-y-auto bg-black/40 p-4 print:static print:bg-white print:p-0">
+      <style>{"@media print { body * { visibility: hidden } .material-print, .material-print * { visibility: visible } .material-print { position: absolute; left: 0; top: 0; width: 100% } }"}</style>
+      <div className="material-print mx-auto max-w-3xl rounded-[24px] bg-white p-8 text-[#1d1d1f] shadow-xl print:rounded-none print:shadow-none">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <div className="text-[13px] font-semibold uppercase tracking-[0.08em] text-[#86868b]">Metas e bônus 2027 · rascunho</div>
+            <h2 className="mt-1 text-[36px] font-semibold leading-tight tracking-[-0.02em]">{l.nome}</h2>
+            <div className="text-[17px] text-[#6e6e73]">{l.papel}{l.casas.length ? ` · ${l.casas.filter((x) => NOMES[x]).map((x) => NOMES[x]).join(", ")}` : ""}</div>
+          </div>
+          <div className="flex gap-2 print:hidden">
+            <button onClick={() => window.print()} className="h-9 rounded-full bg-[#0071e3] px-4 text-[14px] font-medium text-white">Imprimir ou salvar PDF</button>
+            <button onClick={onClose} aria-label="Fechar" className="h-9 rounded-full bg-[#f5f5f7] px-4 text-[14px]">Fechar</button>
+          </div>
+        </div>
+
+        <section className="mt-8">
+          <h3 className="text-[13px] font-semibold uppercase tracking-[0.08em] text-[#0071e3]">Seu maior desafio em 2027</h3>
+          <p className="mt-2 text-[19px] leading-relaxed">{DESAFIO[l.id] ?? "A definir na calibração."}</p>
+        </section>
+
+        <section className="mt-8">
+          <h3 className="text-[13px] font-semibold uppercase tracking-[0.08em] text-[#0071e3]">Como ganhar mais</h3>
+          <ul className="mt-2 space-y-2 text-[16px] leading-relaxed">
+            <li>O bônus sai de {pct(taxa, 0)} {onde}. Sua parte é {pct(l.cota, 1)} desse valor{l.diferido ? ", com metade paga depois do balanço" : ""}.</li>
+            <li>Cada <b>R$ 100 mil</b> de lucro acima do orçado vale <b>{brl(por100)}</b> para você com nota 100. Se todas as metas forem batidas, seu bônus no ano é de <b>{brl(n.bonus.meta)}</b>.</li>
+            <li>A nota multiplica o bônus. {top ? <>A meta que mais pesa é <b>{KPI[top.k].nome}</b> ({top.peso} de 100).</> : null}{vendas ? <> Em {KPI[vendas.k].nome.toLowerCase()}, passar da meta leva a nota até 120, ou seja, até 20% a mais de bônus.</> : null}</li>
+            <li>Abaixo do orçado ninguém recebe, por melhor que seja a nota.{n.teto != null ? ` O teto é de ${TETO_SALARIOS} salários (${brl(n.teto)}).` : ` O teto é de ${TETO_SALARIOS} salários.`}</li>
+          </ul>
+        </section>
+
+        <section className="mt-8">
+          <h3 className="text-[13px] font-semibold uppercase tracking-[0.08em] text-[#0071e3]">Metas que serão cobradas</h3>
+          <table className="mt-3 w-full text-[14px] tabular-nums">
+            <thead><tr className="text-left text-[12px] text-[#86868b]"><th className="py-1.5 font-medium">Meta</th><th className="px-2 py-1.5 text-right font-medium">Peso</th><th className="px-2 py-1.5 text-right font-medium">Piso (0)</th><th className="px-2 py-1.5 text-right font-medium">Meta (100)</th><th className="py-1.5 pl-3 font-medium">Frequência</th></tr></thead>
+            <tbody>
+              {linhas.map((x) => (
+                <tr key={x.k} className="border-t border-[#f0f0f2]">
+                  <td className="py-2 font-medium">{KPI[x.k].nome}</td>
+                  <td className="px-2 py-2 text-right">{x.peso}</td>
+                  <td className="px-2 py-2 text-right text-[#86868b]">{fmtKpi(x.k, x.piso)}</td>
+                  <td className="px-2 py-2 text-right font-semibold">{fmtKpi(x.k, x.meta)}</td>
+                  <td className="py-2 pl-3 text-[13px] text-[#6e6e73]">{frequencia(x.k)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="mt-2 text-[13px] text-[#86868b]">No piso a meta vale 0 ponto, na meta vale 100. A apuração é mensal no painel, e o bônus é fechado no ano.</p>
+        </section>
+
+        <section className="mt-8">
+          <h3 className="text-[13px] font-semibold uppercase tracking-[0.08em] text-[#0071e3]">O que se espera de você no dia a dia</h3>
+          <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[16px] leading-relaxed">
+            {diaADia(l).map((t) => <li key={t}>{t}</li>)}
+          </ul>
+        </section>
       </div>
     </div>
   );

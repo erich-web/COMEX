@@ -6,7 +6,7 @@ import type { Empresa } from "./calc";
 
 type R = Record<string, any>;
 
-export type KpiDef = { k: string; nome: string; unid: "rs" | "pct" | "pts" | "n"; melhor: "maior" | "menor"; fonte: "auto" | "manual"; escopo?: "casa" | "grupo" | "ch"; ajuda?: string };
+export type KpiDef = { k: string; nome: string; unid: "rs" | "pct" | "pts" | "n"; melhor: "maior" | "menor"; fonte: "auto" | "manual"; escopo?: "casa" | "grupo" | "ch" | "regiao"; ajuda?: string };
 export const KPIS: KpiDef[] = [
   { k: "fat", nome: "Faturamento", unid: "rs", melhor: "maior", fonte: "auto" },
   { k: "lucro", nome: "Lucro líquido", unid: "rs", melhor: "maior", fonte: "auto" },
@@ -27,6 +27,7 @@ export const KPIS: KpiDef[] = [
   { k: "dobras", nome: "Dobras", unid: "pct", melhor: "menor", fonte: "manual", ajuda: "% do faturamento" },
   { k: "rescisoes", nome: "Rescisões", unid: "pct", melhor: "menor", fonte: "manual", ajuda: "% do faturamento" },
   { k: "ch_receita", nome: "Receita do Campos Hall", unid: "rs", melhor: "maior", fonte: "manual", escopo: "ch" },
+  { k: "acess", nome: "Receitas acessórias", unid: "rs", melhor: "maior", fonte: "manual", escopo: "regiao", ajuda: "novos negócios, patrocínios, eventos fora das casas e parcerias que entraram no mês" },
   { k: "painel_d5", nome: "Realizado no painel até o dia 5", unid: "pct", melhor: "maior", fonte: "manual", escopo: "grupo", ajuda: "100% se fechou no prazo" },
   { k: "obrig", nome: "Obrigações fiscais em dia", unid: "pct", melhor: "maior", fonte: "manual", escopo: "grupo", ajuda: "% das guias e entregas no prazo" },
 ];
@@ -37,7 +38,14 @@ export type Lider = { id: string; nome: string; papel: string; time: "casa" | "c
 const CAMPOS_REGIAO = ["campos", "mamma", "bambam", "catering"];
 const METRIA: [string, number][] = [["fat", 30], ["lucro", 20], ["r_servico", 15], ["nps", 10], ["cmo", 10], ["extras", 10], ["r_ambiente", 5]];
 const CHEF: [string, number][] = [["cmv", 30], ["r_comida", 20], ["ficha", 15], ["nutri", 15], ["lucro", 10], ["extras", 10]];
-const SOCIO: [string, number][] = [["lucro", 50], ["fat", 25], ["prime", 15], ["nps", 10]];
+const SOCIO: [string, number][] = [["lucro", 40], ["fat", 20], ["prime", 15], ["nps", 10], ["acess", 15]];
+
+/** Receitas acessórias por região (meta especial dos sócios, proposta de 23/12). Campos Hall fica de fora: já é meta própria (ch_receita). */
+export const ACESS_REGIAO: Record<string, { nome: string; casa: string; meta: number | null; inclui: string }> = {
+  acess_sp: { nome: "São Paulo", casa: "amauri", meta: 1800000, inclui: "Eventos SP (Casa Amauri e Quintal), delivery, patrocínios e parcerias em SP" },
+  acess_campos: { nome: "Campos do Jordão", casa: "campos", meta: 2000000, inclui: "RPE Catering, patrocínios (Festival de Inverno, bebidas) e parcerias em Campos" },
+  acess_buzios: { nome: "Búzios", casa: "nami", meta: null, inclui: "eventos, patrocínios e parcerias em Búzios (meta a definir)" },
+};
 
 export const LIDERES: Lider[] = [
   // Mercearia Campos
@@ -78,18 +86,18 @@ export const LIDERES: Lider[] = [
 export const OPCOES_CAMPOS: { k: "A" | "B" | "C"; nome: string; resumo: string; felipe: Partial<Lider>; bruno: Partial<Lider> }[] = [
   {
     k: "C", nome: "Donos juntos, com pesos", resumo: "Metade da nota é o lucro de Campos, igual para os dois. A outra metade puxa Felipe para vendas e Bruno para custos. O pool é dividido meio a meio.",
-    felipe: { casas: CAMPOS_REGIAO, cota: 0.5, kpis: [["lucro", 50], ["fat", 30], ["ch_receita", 10], ["prime", 10]] },
-    bruno: { casas: CAMPOS_REGIAO, cota: 0.5, kpis: [["lucro", 50], ["prime", 25], ["desp", 15], ["fat", 10]] },
+    felipe: { casas: CAMPOS_REGIAO, cota: 0.5, kpis: [["lucro", 45], ["fat", 20], ["acess", 15], ["ch_receita", 10], ["prime", 10]] },
+    bruno: { casas: CAMPOS_REGIAO, cota: 0.5, kpis: [["lucro", 45], ["prime", 25], ["desp", 15], ["acess", 10], ["fat", 5]] },
   },
   {
     k: "A", nome: "Cada um dono de casas", resumo: "Felipe fica com a Mercearia Campos e os eventos; Bruno com Mamma Gorda e Bam Bam. Cada um recebe pelo excedente das próprias casas.",
-    felipe: { casas: ["campos", "catering"], cota: 1, kpis: [["lucro", 50], ["fat", 30], ["ch_receita", 20]] },
-    bruno: { casas: ["mamma", "bambam"], cota: 1, kpis: [["lucro", 60], ["fat", 20], ["prime", 20]] },
+    felipe: { casas: ["campos", "catering"], cota: 1, kpis: [["lucro", 45], ["fat", 20], ["ch_receita", 20], ["acess", 15]] },
+    bruno: { casas: ["mamma", "bambam"], cota: 1, kpis: [["lucro", 50], ["fat", 20], ["prime", 20], ["acess", 10]] },
   },
   {
     k: "B", nome: "Divididos por metas", resumo: "Os dois respondem por todas as casas de Campos. Felipe só por receitas e experiência; Bruno só por custos e margem.",
-    felipe: { casas: CAMPOS_REGIAO, cota: 0.5, kpis: [["fat", 50], ["ch_receita", 20], ["nps", 15], ["r_servico", 15]] },
-    bruno: { casas: CAMPOS_REGIAO, cota: 0.5, kpis: [["prime", 40], ["desp", 25], ["acur", 15], ["lucro", 20]] },
+    felipe: { casas: CAMPOS_REGIAO, cota: 0.5, kpis: [["fat", 40], ["acess", 20], ["ch_receita", 15], ["nps", 15], ["r_servico", 10]] },
+    bruno: { casas: CAMPOS_REGIAO, cota: 0.5, kpis: [["prime", 40], ["desp", 20], ["lucro", 15], ["acur", 15], ["acess", 10]] },
   },
 ];
 
@@ -137,6 +145,15 @@ export function kpiValor(k: string, casas: string[], views: Record<string, Empre
   // manual: metas do BI e realizado lançado no painel
   const escopo = d.escopo === "ch" ? ["campos_hall"] : d.escopo === "grupo" ? ["grupo"] : casas.length ? casas.filter((c) => bi.casas[c]) : ["grupo"];
   const regs = (kpiReal || []).filter((r) => escopo.includes(r.casa) && r[k] != null && r[k] !== "");
+  if (k === "acess") {
+    const regs2 = Object.entries(ACESS_REGIAO).filter(([, r]) => (casas.length ? casas : RESTAURANTES).includes(r.casa));
+    const metaAno = regs2.reduce((a, [, r]) => a + (r.meta ?? 0), 0);
+    if (!metaAno) return { meta: null, piso: null, real: null, meses: 0 };
+    const rr = (kpiReal || []).filter((r) => regs2.some(([id]) => id === r.casa) && r.acess != null && r.acess !== "");
+    const ms = Array.from(new Set(rr.map((r) => Number(r.mes))));
+    const f = ms.length ? ms.length / 12 : 1;
+    return { meta: metaAno * f, piso: metaAno * f * 0.7, real: rr.length ? rr.reduce((a, r) => a + Number(r.acess), 0) : null, meses: ms.length };
+  }
   if (k === "ch_receita") {
     const b = bi.casas.campos_hall?.ch_receita;
     if (!b) return { meta: null, piso: null, real: null, meses: 0 };

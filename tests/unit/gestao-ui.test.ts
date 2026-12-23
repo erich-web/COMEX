@@ -45,11 +45,17 @@ it("tela da gestão renderiza todas as abas sem erro", async () => {
   await click("Por líder"); out.push("METAS: " + div.textContent!);
   const nome = [...div.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Michel")) as HTMLElement; await act(async () => nome.click());
   out.push("DET: " + div.textContent!.slice(0, 4000));
+  await click("Material individual"); out.push("MATERIAL: " + (div.querySelector("[role=dialog]")?.textContent ?? ""));
+  expect(div.querySelector("[role=dialog]")?.textContent).toContain("Seu maior desafio");
+  await act(async () => ([...div.querySelectorAll("[role=dialog] button")].find((b) => b.textContent === "Fechar") as HTMLElement).click());
   await click("Apresentar para o time");
   for (let k = 0; k < 11; k++) { out.push("SLIDE" + k + ": " + (div.querySelector("[role=dialog]")?.textContent ?? "").slice(0, 600)); const nx = div.querySelector("[aria-label='Próximo']") as HTMLElement; await act(async () => nx.click()); }
   out.push("SLIDE11: " + (div.querySelector("[role=dialog]")?.textContent ?? "").slice(0, 600));
   await act(async () => (div.querySelector("[aria-label='Fechar']") as HTMLElement).click());
   await click("Sócios"); out.push("SOC: " + div.textContent!);
+  const felipe = [...div.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Felipe")) as HTMLElement; await act(async () => felipe.click());
+  await click("Material individual"); out.push("MATERIAL FELIPE: " + (div.querySelector("[role=dialog]")?.textContent ?? ""));
+  await act(async () => ([...div.querySelectorAll("[role=dialog] button")].find((b) => b.textContent === "Fechar") as HTMLElement).click());
   await click("Semanas"); await click("Lançar");
   const ta = div.querySelector("textarea")!;
   const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
