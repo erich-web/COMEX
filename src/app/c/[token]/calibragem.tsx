@@ -26,7 +26,7 @@ export function Calibragem({ ficha, token }: { ficha: Ficha; token: string }) {
           <div className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#86868b]">Grupo RPE · Metas 2027</div>
           <div className="text-[16px] font-semibold">{ficha.nome} · {ficha.papel}{ficha.casas.length ? ` · ${ficha.casas.join(", ")}` : ""}</div>
           <nav className="mt-2 flex gap-1.5 overflow-x-auto">
-            {passos.map((t, i) => <button key={t} onClick={() => setPasso(i)} className={cn("shrink-0 rounded-full px-3 py-1 text-[13px]", passo === i ? "bg-[#1d1d1f] text-white" : "bg-[#f5f5f7] text-[#6e6e73]")}>{i + 1}. {t}</button>)}
+            {passos.map((t, i) => <button key={t} onClick={() => setPasso(i)} className={cn("shrink-0 rounded-full px-3 py-1 text-[13px]", passo === i ? "bg-[#1d1d1f] !text-white" : "bg-[#f5f5f7] text-[#6e6e73]")}>{i + 1}. {t}</button>)}
           </nav>
         </div>
       </header>
@@ -89,7 +89,7 @@ export function Calibragem({ ficha, token }: { ficha: Ficha; token: string }) {
             </div>
             <div className={cn("mt-4 text-[18px] font-semibold", soma === 100 ? "text-[#248a3d]" : "text-[#c93400]")}>{soma === 100 ? "Soma 100. Pronto para enviar." : `Soma ${soma}: ${soma > 100 ? "tire" : "faltam"} ${Math.abs(100 - soma)} pontos.`}</div>
             <textarea aria-label="Comentário" maxLength={400} value={obs} onChange={(e) => { setMsg(null); setObs(e.target.value); }} rows={3} placeholder="Por que esses pesos? (opcional)" className="mt-4 w-full rounded-[14px] bg-white p-3 text-[16px] outline-none ring-[#0071e3] focus:ring-2" />
-            <button disabled={pending || soma !== 100} onClick={enviar} className="mt-3 h-11 w-full rounded-full bg-[#0071e3] text-[16px] font-medium text-white disabled:opacity-40 sm:w-auto sm:px-8">{pending ? "Enviando…" : "Enviar minha proposta"}</button>
+            <button disabled={pending || soma !== 100} onClick={enviar} className="mt-3 h-11 w-full rounded-full bg-[#0071e3] text-[16px] font-medium !text-white disabled:opacity-40 sm:w-auto sm:px-8">{pending ? "Enviando…" : "Enviar minha proposta"}</button>
             {msg ? <p role="status" className={cn("mt-3 text-[15px]", msg.ok ? "text-[#248a3d]" : "text-[#c93400]")}>{msg.t}</p> : null}
           </section>
         ) : null}
@@ -102,7 +102,7 @@ export function Calibragem({ ficha, token }: { ficha: Ficha; token: string }) {
         ) : null}
         <div className="mt-10 flex justify-between">
           <button disabled={passo === 0} onClick={() => { setPasso((p) => p - 1); window.scrollTo(0, 0); }} className="h-10 rounded-full bg-white px-5 text-[15px] disabled:opacity-40">Anterior</button>
-          <button disabled={passo === passos.length - 1} onClick={() => { setPasso((p) => p + 1); window.scrollTo(0, 0); }} className="h-10 rounded-full bg-[#1d1d1f] px-5 text-[15px] text-white disabled:opacity-40">Próximo</button>
+          <button disabled={passo === passos.length - 1} onClick={() => { setPasso((p) => p + 1); window.scrollTo(0, 0); }} className="h-10 rounded-full bg-[#1d1d1f] px-5 text-[15px] !text-white disabled:opacity-40">Próximo</button>
         </div>
       </div>
     </main>
