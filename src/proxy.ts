@@ -1,7 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_PATHS = ["/login", "/auth", "/manifest.webmanifest", "/icon", "/apple-icon"];
+// /c/<token>: link individual da calibragem de metas 2027 (sem login; o token dá acesso só à ficha da pessoa)
+const PUBLIC_PATHS = ["/login", "/auth", "/manifest.webmanifest", "/icon", "/apple-icon", "/c"];
 /** Rotas de máquina (cron da Vercel): autenticam por segredo próprio, não por sessão. */
 const MACHINE_PATHS = ["/api/cron"];
 

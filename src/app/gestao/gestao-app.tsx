@@ -874,6 +874,44 @@ function NovosNegocios({ c, docs }: { c: Calc; docs: Docs }) {
 }
 const ORDEM_KPI = KPIS.map((k) => k.k).filter((k) => !REMOVIDAS.includes(k));
 
+/* ---------- Links individuais da calibragem (cada pessoa abre o seu, sem login) ---------- */
+const novoToken = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+function LinksCalibragem({ docs }: { docs: Docs }) {
+  const { saveBatch, pending } = useSave();
+  const lideres = useMemo(() => lideresFn(docs.premissas), [docs.premissas]);
+  const origem = typeof window !== "undefined" ? window.location.origin : "";
+  const doc = (id: string) => docs.premissas.find((p) => p.id === `lider_${id}`);
+  const linha = (l: Lider) => { const d = doc(l.id); return { l, token: typeof d?.token === "string" ? d.token : "", proposta: typeof d?.proposta === "string" && d.proposta ? String(d.proposta_em ?? "recebida") : "" }; };
+  const itens = lideres.map(linha);
+  const gerar = (ls: Lider[]) => saveBatch(ls.map((l) => { const ex: Row = { ...(doc(l.id) ?? {}), tipo: "lider", token: novoToken() }; delete ex.id; return { colecao: "premissas", id: `lider_${l.id}`, data: ex }; }), []);
+  const link = (t: string) => `${origem}/c/${t}`;
+  const copiar = (t: string) => { void navigator.clipboard?.writeText(t); toast("Copiado"); };
+  const semLink = itens.filter((x) => !x.token).map((x) => x.l);
+  const recebidas = itens.filter((x) => x.proposta).length;
+  return (
+    <Card flush title="Links de calibragem" sub="Cada pessoa abre o próprio link, sem login, e vê só o desafio, as metas e as ações dela, sem bônus em reais e sem lucro da casa. Os pesos que ela enviar chegam como proposta no detalhe dela, em “Por líder”. Quem tiver o link consegue abrir: mande só para a pessoa. “Novo link” invalida o anterior.">
+      <div className="flex flex-wrap items-center gap-3 px-5 pb-4 sm:px-6">
+        {semLink.length ? <button className={btnCls} disabled={pending} onClick={() => gerar(semLink)}>Gerar {semLink.length === itens.length ? "os links" : `${semLink.length} links que faltam`}</button> : null}
+        {itens.some((x) => x.token) ? <button className="text-[14px] font-medium text-[#0071e3] hover:underline" onClick={() => copiar(itens.filter((x) => x.token).map((x) => `${x.l.nome}: ${link(x.token)}`).join("\n"))}>Copiar todos</button> : null}
+        <span className="text-[13px] text-[#86868b]">{recebidas} de {itens.length} propostas recebidas</span>
+      </div>
+      <ul className="divide-y divide-[#f0f0f2] border-t border-[#f0f0f2]">
+        {itens.map((x) => (
+          <li key={x.l.id} className="grid grid-cols-[1fr_auto] items-center gap-3 px-5 py-2.5 sm:grid-cols-[180px_1fr_auto] sm:px-6">
+            <div className="min-w-0"><div className="truncate text-[15px] font-medium">{x.l.nome}</div><div className="truncate text-[12px] text-[#86868b]">{x.l.papel}</div></div>
+            <div className="hidden min-w-0 truncate text-[13px] text-[#6e6e73] sm:block">{x.token ? link(x.token) : "sem link"}</div>
+            <div className="flex items-center gap-3 text-[13px]">
+              <span className={cn("rounded-full px-2 py-0.5", x.proposta ? "bg-[#e3f5e8] text-[#248a3d]" : "bg-[#f5f5f7] text-[#6e6e73]")}>{x.proposta ? `proposta ${x.proposta}` : "aguardando"}</span>
+              {x.token ? <button className="text-[#0071e3] hover:underline" onClick={() => copiar(link(x.token))}>Copiar</button> : null}
+              {x.token ? <button className="text-[#86868b] hover:underline" disabled={pending} onClick={() => gerar([x.l])}>Novo link</button> : null}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
 /* ---------- Ações desejáveis por pessoa (não pesam no bônus) ---------- */
 function AcoesPorPessoa({ docs }: { docs: Docs }) {
   const { save, pending } = useSave();
@@ -1165,7 +1203,7 @@ function Barra({ v }: { v: number | null }) {
 function Metas({ c, docs }: { c: Calc; docs: Docs }) {
   const { pending, save } = useSave();
   const [time, setTime] = useState<"casa" | "corp" | "socio">("casa");
-  const [vista, setVista] = useState<"casas" | "sim" | "lideres" | "acoes">("casas");
+  const [vista, setVista] = useState<"casas" | "sim" | "lideres" | "acoes" | "links">("casas");
   const [casaSel, setCasaSel] = useState("campos");
   const [aberto, setAberto] = useState<string | null>(null);
   const [apresentar, setApresentar] = useState(false);
@@ -1222,10 +1260,11 @@ function Metas({ c, docs }: { c: Calc; docs: Docs }) {
       </section>
 
       <div className="flex justify-center">
-        <Segmented value={vista} onChange={setVista} options={[["casas", "Por restaurante"], ["sim", "Simulador de bônus"], ["lideres", "Por líder"], ["acoes", "Ações por pessoa"]]} />
+        <Segmented value={vista} onChange={setVista} options={[["casas", "Por restaurante"], ["sim", "Simulador de bônus"], ["lideres", "Por líder"], ["acoes", "Ações por pessoa"], ["links", "Links de calibragem"]]} />
       </div>
       {vista === "casas" ? <MatrizCasa c={c} docs={docs} casa={casaSel} setCasa={setCasaSel} /> : null}
       {vista === "acoes" ? <AcoesPorPessoa docs={docs} /> : null}
+      {vista === "links" ? <LinksCalibragem docs={docs} /> : null}
       {vista === "sim" ? <Simulador c={c} docs={docs} casa={casaSel === "novos" ? "campos" : casaSel} setCasa={setCasaSel} /> : null}
       {vista === "lideres" ? (
       <>

@@ -1,0 +1,30 @@
+import { describe, expect, it } from "vitest";
+import base from "@/lib/gestao/plano_base.json";
+import { fichaFn, validarPesos } from "@/lib/gestao/ficha";
+
+const prem = [["campos", 32e6], ["amauri", 16.5e6], ["mamma", 12e6], ["nami", 7.3e6], ["bambam", 6.4e6]].map(([id, r]) => ({ id, nome: id, tipo: "rest", orc_receita: r, meta_rec_pct: 8 }));
+
+describe("ficha da calibragem", () => {
+  it("mostra só a pessoa, sem lucro em reais nem bônus", () => {
+    const f = fichaFn(base, { premissas: [...prem, { id: "lider_michel", token: "x", proposta: "fat:40,lucro:20,r_servico:15,nps:10,cmo:5,extras:5,r_ambiente:5" }], iniciativas: [], real_mes: [] }, "michel")!;
+    expect(f.nome).toBe("Michel");
+    expect(f.metas.reduce((a, m) => a + m.peso, 0)).toBe(100);
+    const lucro = f.metas.find((m) => m.k === "lucro")!;
+    expect(lucro.piso).not.toContain("R$");
+    expect(lucro.alvo).not.toContain("R$");
+    const json = JSON.stringify(f);
+    expect(json).not.toContain("token");
+    expect(json).not.toContain("Daniel");
+    expect(json).not.toMatch(/bonus|pool|caixa/i);
+    expect(f.proposta?.pesos.fat).toBe(40);
+  });
+  it("valida os pesos enviados", () => {
+    const f = fichaFn(base, { premissas: prem, iniciativas: [], real_mes: [] }, "michel")!;
+    const ok = Object.fromEntries(f.metas.map((m) => [m.k, m.peso]));
+    expect(validarPesos(f, ok)).toBeNull();
+    expect(validarPesos(f, { ...ok, fat: ok.fat + 5 })).toMatch(/somar 100/);
+    expect(validarPesos(f, { ...ok, caixa: 0 })).toMatch(/desconhecida/);
+    expect(validarPesos(f, { ...ok, fat: 2.5 })).toMatch(/inválido/);
+    expect(fichaFn(base, { premissas: prem, iniciativas: [], real_mes: [] }, "ninguem")).toBeNull();
+  });
+});
