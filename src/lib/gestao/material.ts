@@ -176,7 +176,7 @@ const LID: Record<string, Lideranca> = {
     itens: [
       "Rigor: um estoque confiável é a base de todo o resto.",
       "Antecipar: comprar pelo que vem e avisar antes de faltar ou sobrar.",
-      "Ser parceira dos chefs e dizer a verdade cedo quando o custo sai da linha.",
+      "Trabalhar junto com os chefs e dizer a verdade cedo quando o custo sai da linha.",
       "Negociar com firmeza e manter bons fornecedores por perto.",
       "Deixar processos que funcionam mesmo quando você não está.",
     ],
@@ -201,7 +201,7 @@ const LID: Record<string, Lideranca> = {
     ],
   },
   marilia: {
-    intro: "Você é guardiã da cultura. As pessoas que contratamos e formamos são a nossa hospitalidade.",
+    intro: "A nossa cultura passa por você. As pessoas que contratamos e formamos são a nossa hospitalidade.",
     itens: [
       "Contratar, integrar e desenvolver pelo jeito RPE de receber.",
       "Formar líderes: escala, conversa difícil e retorno.",
@@ -248,4 +248,45 @@ export function liderancaDe(l: Lider): Lideranca {
   if (/chef/i.test(l.papel)) return LID.chef;
   if (/cozinha/i.test(l.papel)) return { ...LID.metria, itens: [...LID.metria.itens, "Como você também cuida da cozinha, o padrão do prato e o custo são seus."] };
   return LID.metria;
+}
+
+// Mensagem de envio do link, uma por pessoa (Erich, 24/12): agradecer o ano, boas festas e o que fazer. Prazo: 5 de janeiro.
+export const PRAZO_CALIBRAGEM = "5 de janeiro";
+const MSG: Record<string, [string, string]> = {
+  michel: ["Obrigado por estar à frente do salão da Mercearia Campos em 2026, recebendo cada cliente do jeito RPE.", "Em 2027, quero você como ponta da flecha da casa, principalmente na baixa temporada."],
+  daniel: ["Obrigado por estar à frente do salão da Mercearia Campos em 2026, recebendo cada cliente do jeito RPE.", "Em 2027, quero você como ponta da flecha da casa, principalmente na baixa temporada."],
+  edinho: ["Obrigado por cuidar da cozinha da Mercearia Campos em 2026. Cada prato que sai dali leva o nome da casa.", "Em 2027, o foco é o prato no padrão com o custo no lugar, inclusive na alta de maio a julho."],
+  mikael: ["Obrigado por cuidar da cozinha da Mercearia Campos em 2026. Cada prato que sai dali leva o nome da casa.", "Em 2027, o foco é o prato no padrão com o custo no lugar, inclusive na alta de maio a julho."],
+  rosilene: ["Obrigado por cuidar do estoque e das compras das casas de Campos em 2026.", "Em 2027, o desafio é um estoque em que todo mundo confia, nas três casas."],
+  vinicius: ["Obrigado por estar à frente do salão da Mamma Gorda em 2026, num ano que teve até obra.", "Em 2027, a Mamma tem o primeiro ano cheio depois da obra, e quero você como ponta da flecha dessa virada."],
+  chico: ["Obrigado por cuidar da cozinha da Mamma Gorda em 2026, num ano que teve até obra.", "Em 2027, o desafio é o prato no padrão em todos os turnos, com a casa no ritmo novo."],
+  igor: ["Obrigado por tocar o Bam Bam em 2026, no salão e na cozinha.", "Em 2027, o desafio é ganhar eficiência sem perder o serviço que faz o Bam Bam ser o Bam Bam."],
+  marcio: ["Obrigado por estar à frente do salão da Mercearia Amauri em 2026, recebendo cada cliente do jeito RPE.", "Em 2027, quero você como ponta da flecha da Amauri, vendendo bem desde janeiro."],
+  claudio: ["Obrigado por estar à frente do salão da Mercearia Amauri em 2026, recebendo cada cliente do jeito RPE.", "Em 2027, quero você como ponta da flecha da Amauri, vendendo bem desde janeiro."],
+  ju: ["Obrigado por cuidar da cozinha da Mercearia Amauri em 2026. Cada prato que sai dali leva o nome da casa.", "Em 2027, a meta de custo da Amauri passa pela cozinha, e conto com você nisso."],
+  ernani: ["Obrigado por cuidar da cozinha da Mercearia Amauri em 2026. Cada prato que sai dali leva o nome da casa.", "Em 2027, a meta de custo da Amauri passa pela cozinha, e conto com você nisso."],
+  claudi: ["Obrigado por cuidar da cozinha da Mercearia Amauri em 2026. Cada prato que sai dali leva o nome da casa.", "Em 2027, a meta de custo da Amauri passa pela cozinha, e conto com você nisso."],
+  dani: ["Obrigado por cuidar da cozinha da Mercearia Amauri em 2026. Cada prato que sai dali leva o nome da casa.", "Em 2027, a meta de custo da Amauri passa pela cozinha, e conto com você nisso."],
+  luciano: ["Obrigado por estar à frente do salão da NAMI em 2026, recebendo cada cliente do jeito RPE.", "Em 2027, quero você como ponta da flecha da NAMI, aproveitando ao máximo a temporada de Búzios."],
+  mauro: ["Obrigado por cuidar da cozinha da NAMI em 2026. Cada prato que sai dali leva o nome da casa.", "Em 2027, o desafio é acompanhar a sazonalidade de Búzios nas compras, com o prato sempre no padrão."],
+  deise: ["Obrigado por cuidar dos números e do caixa do grupo em 2026.", "Em 2027, caixa sem dívida continua sendo a nossa prioridade, e conto com você na frente disso."],
+  rosiane: ["Obrigado por cuidar da parte fiscal do grupo em 2026.", "2027 traz a CBS, e você vai ser essencial para atravessarmos bem essa mudança."],
+  marilia: ["Obrigado por cuidar das pessoas do grupo em 2026.", "Em 2027, conto com você para levar a nossa cultura a cada contratação e a cada líder que formarmos."],
+  wesley: ["Obrigado por cuidar dos dados e das ferramentas do grupo em 2026.", "Em 2027, dado confiável em todas as casas é o que faz as metas valerem, e isso passa por você."],
+  isabela: ["Obrigado por cuidar das nossas marcas em 2026.", "Em 2027, o desafio é encher a baixa temporada e trazer o cliente de volta."],
+  luiz: ["Obrigado por tocar São Paulo comigo em 2026.", "Em 2027, a Amauri e os Eventos SP precisam de você na frente."],
+  joao: ["Obrigado por tocar Búzios comigo em 2026.", "Em 2027, o desafio é abrir receita em Búzios também fora da temporada."],
+  felipe: ["Obrigado por tocar Campos comigo em 2026.", "Em 2027, você fica à frente da Mercearia Campos e puxa vendas e experiência na região."],
+  bruno: ["Obrigado por tocar Campos comigo em 2026.", "Em 2027, você fica à frente da Mamma, do Bam Bam e dos Eventos Campos, e cuida de qualidade e custo na região."],
+};
+
+export function mensagemDe(l: Lider, link: string): string {
+  const [obrigado, desafio] = MSG[l.id] ?? ["Obrigado por tudo o que você fez em 2026.", "Em 2027, conto com você."];
+  return [
+    `Oi, ${l.nome}! ${obrigado} Boas festas para você e para a sua família!`,
+    `${desafio} Preparei uma apresentação só para você, com o que esperamos da sua liderança, o seu desafio e as suas metas sugeridas para 2027.`,
+    `O que fazer, até ${PRAZO_CALIBRAGEM}:\n1. Abra o link abaixo (funciona no celular).\n2. Passe pelas telas com calma.\n3. Em "Calibragem", distribua 100 pontos entre as suas metas, mais pontos onde você acha que mais contribui, e toque em "Enviar minha proposta".`,
+    `O link é só seu, não encaminhe:\n${link}`,
+    "Um abraço,\nErich",
+  ].join("\n\n");
 }
