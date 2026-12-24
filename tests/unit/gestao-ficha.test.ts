@@ -27,4 +27,14 @@ describe("ficha da calibragem", () => {
     expect(validarPesos(f, { ...ok, fat: 2.5 })).toMatch(/inválido/);
     expect(fichaFn(base, { premissas: prem, iniciativas: [], real_mes: [] }, "ninguem")).toBeNull();
   });
+  it("abre com agradecimento e mostra a liderança pelo cargo", () => {
+    const d = { premissas: prem, iniciativas: [], real_mes: [] };
+    const m = fichaFn(base, d, "michel")!, c = fichaFn(base, d, "edinho")!, s = fichaFn(base, d, "luiz")!, i = fichaFn(base, d, "igor")!;
+    expect(m.abertura.titulo).toContain("Michel");
+    expect(m.abertura.paragrafos.join(" ")).toMatch(/tocam o barco/);
+    expect(m.lideranca.intro).toMatch(/cara da casa/);
+    expect(c.lideranca.intro).toMatch(/padrão da casa/);
+    expect(s.lideranca.intro).toMatch(/dono/);
+    expect(i.lideranca.itens.at(-1)).toMatch(/cozinha/);
+  });
 });

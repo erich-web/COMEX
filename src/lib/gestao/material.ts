@@ -123,3 +123,129 @@ export const EXPLICA: Record<string, string> = {
   rescisoes: "Gasto com desligamentos, para cada R$ 100 vendidos. Reter gente boa baixa esse número.",
   acess: "Dinheiro novo que vem de fora das casas: eventos, patrocínios, parcerias.",
 };
+
+// Abertura da apresentação individual (Erich, 24/12): agradecer o ano, cultura, hospitalidade e por que a pessoa recebeu o link.
+export type Abertura = { titulo: string; paragrafos: string[]; cultura: [string, string][]; assinatura: string };
+export function aberturaDe(l: Lider): Abertura {
+  return {
+    titulo: `${l.nome}, obrigado por 2026.`,
+    paragrafos: [
+      "Antes de falar de metas, queremos agradecer. 2026 foi um ano de muito trabalho: casa cheia na alta, baixa temporada apertada, obra, equipes novas e muita coisa resolvida no meio do turno. Nada disso anda sem gente que assume e faz acontecer. Você foi parte disso.",
+      "Somos um negócio de hospitalidade. Não vendemos só comida e bebida: vendemos a sensação de ser bem recebido. Isso começa no jeito como tratamos a nossa própria equipe e chega ao cliente em cada mesa, em cada prato e em cada evento.",
+      "Se você está recebendo este link, é porque é uma das pessoas que tocam o barco. É para você que a equipe olha quando o turno aperta, e é por você que o nosso padrão chega até o cliente.",
+      "Por isso queremos construir 2027 junto com você. Nas próximas telas estão o que esperamos de você como líder, o seu desafio do ano, as metas sugeridas e um espaço para você dizer onde acha que faz mais diferença.",
+    ],
+    cultura: [
+      ["Hospitalidade genuína", "Receber bem quem chega, seja cliente ou colega."],
+      ["Dono do resultado", "Cuidar da casa como se fosse sua, inclusive do custo."],
+      ["Padrão todo dia", "O cliente da terça no almoço merece o mesmo da sexta à noite."],
+      ["Falar cedo", "Problema contado cedo é problema pequeno."],
+      ["Time antes de estrela", "Ninguém ganha sozinho. Líder bom forma gente."],
+    ],
+    assinatura: "Erich e os sócios do Grupo RPE",
+  };
+}
+
+// O que esperamos de cada pessoa como líder, por cargo (rascunho de 24/12, Erich confirma os cargos).
+export type Lideranca = { intro: string; itens: string[] };
+const LID: Record<string, Lideranca> = {
+  metria: {
+    intro: "Você é a cara da casa. O cliente lembra de como foi recebido, e a equipe faz o que vê você fazer.",
+    itens: [
+      "Liderar pelo exemplo no salão: presente nos horários de pico, recebendo e circulando.",
+      "Formar a equipe: treinar, dar retorno a cada garçom e preparar quem pode crescer.",
+      "Cuidar do clima: escala justa, conversa franca e reconhecimento na hora.",
+      "Ser dono do turno: casa aberta no padrão, problema resolvido na hora e nenhum cliente indo embora insatisfeito sem que você saiba.",
+      "Olhar o número: vender bem e gastar certo (extras e dobras) também é serviço.",
+      "Jogar junto com a cozinha: salão e cozinha são um time só.",
+    ],
+  },
+  chef: {
+    intro: "Você é o padrão da casa. Cada prato que sai da sua cozinha é a promessa da marca.",
+    itens: [
+      "Garantir o padrão em todos os turnos, inclusive quando você não está.",
+      "Formar a brigada: ficha técnica ensinada, substituto em cada praça e gente crescendo.",
+      "Ser dono do custo: comprar certo, desperdiçar pouco e saber o CMV da semana.",
+      "Cozinha limpa, segura e organizada: a visita da nutricionista é rotina, não susto.",
+      "Firmeza com respeito: ninguém aprende no grito.",
+      "Parceria com o salão: ouvir o que o cliente diz e ajustar.",
+    ],
+  },
+  estoque: {
+    intro: "Você protege o que a casa tem de mais caro depois da equipe: o insumo.",
+    itens: [
+      "Rigor: um estoque confiável é a base de todo o resto.",
+      "Antecipar: comprar pelo que vem e avisar antes de faltar ou sobrar.",
+      "Ser parceira dos chefs e dizer a verdade cedo quando o custo sai da linha.",
+      "Negociar com firmeza e manter bons fornecedores por perto.",
+      "Deixar processos que funcionam mesmo quando você não está.",
+    ],
+  },
+  deise: {
+    intro: "Você serve as casas e dá ao grupo a verdade dos números. É com ela que decidimos.",
+    itens: [
+      "Mostrar os números cedo e sem rodeio, principalmente quando são ruins.",
+      "Manter o caixa sempre à frente: avisar antes de faltar.",
+      "Ajudar cada líder a entender o próprio resultado.",
+      "Criar prazos e processos que todos conseguem seguir.",
+      "Organizar e desenvolver a equipe do financeiro.",
+    ],
+  },
+  rosiane: {
+    intro: "Você protege o grupo do risco fiscal e encontra a carga certa, dentro da lei.",
+    itens: [
+      "Zero surpresa com o fisco: prazo e conformidade em todas as empresas.",
+      "Antecipar a reforma tributária (CBS) e traduzir o impacto para cada casa.",
+      "Buscar a carga certa, dentro da lei.",
+      "Explicar de forma simples: o líder precisa entender o porquê.",
+    ],
+  },
+  marilia: {
+    intro: "Você é guardiã da cultura. As pessoas que contratamos e formamos são a nossa hospitalidade.",
+    itens: [
+      "Contratar, integrar e desenvolver pelo jeito RPE de receber.",
+      "Formar líderes: escala, conversa difícil e retorno.",
+      "Equipe no tamanho certo, com regra clara de extras e dobras.",
+      "Ouvir a equipe e trazer cedo o que não vai bem.",
+      "Reconhecer quem faz acontecer.",
+    ],
+  },
+  wesley: {
+    intro: "Você dá ao grupo dados em que dá para confiar. Meta sem dado não conta.",
+    itens: [
+      "Dado confiável e no prazo, em todas as casas.",
+      "Ferramentas simples, que o líder usa de verdade.",
+      "Ensinar as casas a ler o painel e agir pelo que ele mostra.",
+      "Automatizar o que hoje é manual.",
+    ],
+  },
+  isabela: {
+    intro: "Você conta a história das nossas casas e traz o cliente de volta, também na baixa temporada.",
+    itens: [
+      "Contar a história das marcas com a hospitalidade no centro.",
+      "Encher a baixa temporada com ações e eventos.",
+      "Cuidar da reputação junto com as casas.",
+      "Medir o que funciona e cortar o que não funciona.",
+    ],
+  },
+  socio: {
+    intro: "Você é dono. Os líderes da região olham para você para saber o que importa.",
+    itens: [
+      "Dar direção: metas claras e prioridades da região.",
+      "Desenvolver os líderes das casas, com tempo, retorno e apoio para crescer.",
+      "Ser exemplo da cultura e da hospitalidade, dentro e fora da casa.",
+      "Decidir rápido e cobrar com justiça.",
+      "Cuidar do resultado e do caixa como sócio, pensando no grupo inteiro.",
+      "Abrir caminhos novos: receitas, parcerias e pessoas.",
+    ],
+  },
+};
+
+export function liderancaDe(l: Lider): Lideranca {
+  if (l.time === "socio") return LID.socio;
+  if (LID[l.id]) return LID[l.id];
+  if (l.id === "rosilene") return LID.estoque;
+  if (/chef/i.test(l.papel)) return LID.chef;
+  if (/cozinha/i.test(l.papel)) return { ...LID.metria, itens: [...LID.metria.itens, "Como você também cuida da cozinha, o padrão do prato e o custo são seus."] };
+  return LID.metria;
+}

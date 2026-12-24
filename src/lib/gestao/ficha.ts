@@ -2,7 +2,7 @@
 
 import { modeloFn } from "./calc";
 import { KPI, lideresFn, notasFn, textoParaKpis } from "./metas";
-import { DESAFIO, EXPLICA, acoesDe, diaADia, frequencia } from "./material";
+import { DESAFIO, EXPLICA, acoesDe, aberturaDe, diaADia, frequencia, liderancaDe, type Abertura, type Lideranca } from "./material";
 import metasBi from "./metas_bi.json";
 
 type R = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -11,7 +11,7 @@ export type Docs = { premissas: R[]; iniciativas: R[]; real_mes: R[] };
 export const NOMES_CASA: Record<string, string> = { campos: "Mercearia Campos", amauri: "Mercearia Amauri", mamma: "Mamma Gorda", nami: "NAMI", bambam: "Bam Bam Café", casa_amauri: "Eventos SP", catering: "Eventos Campos" };
 
 export type FichaMeta = { k: string; nome: string; explica: string; peso: number; piso: string; alvo: string; frequencia: string };
-export type Ficha = { id: string; nome: string; papel: string; casas: string[]; desafio: string; diaADia: string[]; acoes: string[]; metas: FichaMeta[]; proposta: { pesos: Record<string, number>; obs: string; em: string } | null };
+export type Ficha = { id: string; nome: string; papel: string; casas: string[]; abertura: Abertura; lideranca: Lideranca; desafio: string; diaADia: string[]; acoes: string[]; metas: FichaMeta[]; proposta: { pesos: Record<string, number>; obs: string; em: string } | null };
 
 const nf = (d: number) => new Intl.NumberFormat("pt-BR", { maximumFractionDigits: d, minimumFractionDigits: d });
 const reais = (v: number) => (Math.abs(v) >= 1e6 ? `R$ ${nf(1).format(v / 1e6)} mi` : Math.abs(v) >= 1e3 ? `R$ ${nf(0).format(v / 1e3)} mil` : `R$ ${nf(0).format(v)}`);
@@ -37,7 +37,7 @@ export function fichaFn(base: unknown, docs: Docs, id: string): Ficha | null {
   const prop = typeof o?.proposta === "string" && o.proposta ? textoParaKpis(o.proposta) : null;
   return {
     id, nome: l.nome, papel: l.papel, casas: l.casas.map((c) => NOMES_CASA[c]).filter(Boolean),
-    desafio: DESAFIO[l.id] ?? "", diaADia: diaADia(l),
+    abertura: aberturaDe(l), lideranca: liderancaDe(l), desafio: DESAFIO[l.id] ?? "", diaADia: diaADia(l),
     acoes: acoesDe(l, docs.premissas).itens.map((t) => t.replace(/ · (COMEX 22\/12|sugestão)$/, "")),
     metas,
     proposta: prop ? { pesos: Object.fromEntries(prop.map((t) => [t[0], t[1]])), obs: String(o?.proposta_obs ?? ""), em: String(o?.proposta_em ?? "") } : null,

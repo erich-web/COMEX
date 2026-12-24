@@ -14,7 +14,7 @@ export function Calibragem({ ficha, token }: { ficha: Ficha; token: string }) {
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(ficha.proposta ? { ok: true, t: `Você já enviou uma proposta${ficha.proposta.em ? ` em ${ficha.proposta.em}` : ""}. Pode mudar e enviar de novo.` } : null);
   const [pending, start] = useTransition();
   const soma = Object.values(pesos).reduce((a, v) => a + v, 0);
-  const passos = ["Seu desafio", "Suas metas", "Calibragem", "Ações"];
+  const passos = ["Boas-vindas", "Sua liderança", "Seu desafio", "Suas metas", "Calibragem", "Ações"];
   const enviar = () => start(async () => {
     const r = await enviarCalibragem(token, pesos, obs);
     setMsg(r.ok ? { ok: true, t: "Recebido. Obrigado! O Erich vai olhar a sua proposta junto com os pesos sugeridos." } : { ok: false, t: r.error });
@@ -33,6 +33,25 @@ export function Calibragem({ ficha, token }: { ficha: Ficha; token: string }) {
       <div className="mx-auto max-w-2xl px-5 py-8">
         {passo === 0 ? (
           <section>
+            <div className="text-[13px] font-semibold uppercase tracking-[0.08em] text-[#0071e3]">Grupo RPE · Hospitalidade genuína</div>
+            <h1 className="mt-3 text-[32px] font-semibold leading-tight tracking-[-0.02em]">{ficha.abertura.titulo}</h1>
+            <div className="mt-5 space-y-4 text-[18px] leading-relaxed text-[#1d1d1f]">{ficha.abertura.paragrafos.map((t) => <p key={t}>{t}</p>)}</div>
+            <h2 className="mt-10 text-[13px] font-semibold uppercase tracking-[0.08em] text-[#86868b]">A nossa cultura</h2>
+            <div className="mt-3 space-y-2">{ficha.abertura.cultura.map(([t, d]) => <div key={t} className="rounded-[18px] bg-white p-4"><div className="text-[17px] font-semibold">{t}</div><div className="mt-0.5 text-[15px] text-[#6e6e73]">{d}</div></div>)}</div>
+            <p className="mt-8 text-[17px] font-semibold">Resultados. Pessoas. Experiências.</p>
+            <p className="mt-1 text-[15px] text-[#6e6e73]">{ficha.abertura.assinatura}</p>
+          </section>
+        ) : null}
+        {passo === 1 ? (
+          <section>
+            <div className="text-[13px] font-semibold uppercase tracking-[0.08em] text-[#0071e3]">O que esperamos de você como líder</div>
+            <h1 className="mt-3 text-[28px] font-semibold leading-tight tracking-[-0.02em]">{ficha.papel}</h1>
+            <p className="mt-4 text-[20px] leading-relaxed">{ficha.lideranca.intro}</p>
+            <ul className="mt-6 space-y-3">{ficha.lideranca.itens.map((t) => <li key={t} className="rounded-[18px] bg-white p-4 text-[17px] leading-relaxed">{t}</li>)}</ul>
+          </section>
+        ) : null}
+        {passo === 2 ? (
+          <section>
             <div className="text-[13px] font-semibold uppercase tracking-[0.08em] text-[#0071e3]">O que vamos te desafiar em 2027</div>
             <h1 className="mt-3 text-[32px] font-semibold leading-tight tracking-[-0.02em]">{ficha.nome}, este é o seu ano.</h1>
             <p className="mt-5 text-[20px] leading-relaxed">{ficha.desafio}</p>
@@ -40,7 +59,7 @@ export function Calibragem({ ficha, token }: { ficha: Ficha; token: string }) {
             <ul className="mt-2 list-disc space-y-2 pl-5 text-[16px] text-[#424245]">{ficha.diaADia.map((t) => <li key={t}>{t}</li>)}</ul>
           </section>
         ) : null}
-        {passo === 1 ? (
+        {passo === 3 ? (
           <section>
             <div className="text-[13px] font-semibold uppercase tracking-[0.08em] text-[#0071e3]">Suas metas sugeridas</div>
             <p className="mt-3 text-[16px] text-[#424245]">Cada meta tem um piso, que vale 0 ponto, e um alvo, que vale 100. A sua nota é a média das metas, pelo peso de cada uma. Quanto mais perto do alvo, maior a sua nota.</p>
@@ -55,7 +74,7 @@ export function Calibragem({ ficha, token }: { ficha: Ficha; token: string }) {
             </div>
           </section>
         ) : null}
-        {passo === 2 ? (
+        {passo === 4 ? (
           <section>
             <div className="text-[13px] font-semibold uppercase tracking-[0.08em] text-[#0071e3]">Calibragem</div>
             <h1 className="mt-3 text-[28px] font-semibold leading-tight tracking-[-0.02em]">Onde você acha que contribui mais?</h1>
@@ -74,7 +93,7 @@ export function Calibragem({ ficha, token }: { ficha: Ficha; token: string }) {
             {msg ? <p role="status" className={cn("mt-3 text-[15px]", msg.ok ? "text-[#248a3d]" : "text-[#c93400]")}>{msg.t}</p> : null}
           </section>
         ) : null}
-        {passo === 3 ? (
+        {passo === 5 ? (
           <section>
             <div className="text-[13px] font-semibold uppercase tracking-[0.08em] text-[#0071e3]">Ações desejáveis</div>
             <p className="mt-3 text-[16px] text-[#424245]">Não entram na nota. São ideias que esperamos ver você buscar no ano.</p>
