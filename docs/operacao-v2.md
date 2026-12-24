@@ -55,7 +55,7 @@ Garantido no banco (gatilho na tabela de decisões), venha a decisão do **modo 
 | `ANTHROPIC_API_KEY` | Agente, assistente de pautas, estruturação de atas (já existia — confirme em `/admin/ia` → Testar conexão) |
 | `RESEND_API_KEY` | Envio de e-mails (conta em resend.com) |
 | `EMAIL_FROM` | Remetente, ex.: `COMEX Grupo RPE <comex@gruporpe.com.br>` — exige domínio verificado no Resend; sem ela usa o remetente de teste, que só entrega ao dono da conta |
-| `SUPABASE_SERVICE_ROLE_KEY` | Rotina diária automática (Supabase → Settings → API) — só no servidor |
+| `SUPABASE_SERVICE_ROLE_KEY` | Rotina diária automática e links de calibragem `/c/<token>` (Supabase → Settings → API) — só no servidor |
 | `CRON_SECRET` | Qualquer string longa; a Vercel usa para chamar `/api/cron/daily` às 8h |
 
 ## Rotina automática (8h, horário de São Paulo)

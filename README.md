@@ -63,7 +63,7 @@ tests/unit (Vitest) · tests/e2e (Playwright)
    - `NEXT_PUBLIC_APP_URL` (link permanente `/enviar-pautas`)
    - `ANTHROPIC_API_KEY` — **obrigatória para o Agente** (análises, pergunta livre, sugestão de agenda, assistente de pautas, estruturação de atas); `ANTHROPIC_MODEL` opcional (padrão `claude-sonnet-5-5`, com fallback automático se o modelo for recusado)
    - `RESEND_API_KEY` — envio de e-mails (lembretes e resumo da véspera); `EMAIL_FROM` — remetente, ex.: `COMEX Grupo RPE <comex@gruporpe.com.br>` (exige domínio verificado no Resend; sem ela usa `onboarding@resend.dev`, que só entrega para o dono da conta)
-   - `SUPABASE_SERVICE_ROLE_KEY` — só no servidor; usada pela rotina diária (`/api/cron/daily`). Nunca vai para o navegador.
+   - `SUPABASE_SERVICE_ROLE_KEY` — só no servidor; usada pela rotina diária (`/api/cron/daily`) e pelos links de calibragem (`/c/<token>`). Nunca vai para o navegador.
    - `CRON_SECRET` — qualquer string longa; a Vercel envia `Authorization: Bearer <CRON_SECRET>` ao chamar o cron (`vercel.json`, 11:00 UTC = 8h em São Paulo)
 4. `npm install && npm run dev`
 
