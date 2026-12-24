@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import base from "@/lib/gestao/plano_base.json";
 import { fichaFn, validarPesos } from "@/lib/gestao/ficha";
+import { mensagemDe } from "@/lib/gestao/material";
+import { LIDERES } from "@/lib/gestao/metas";
 
 const prem = [["campos", 32e6], ["amauri", 16.5e6], ["mamma", 12e6], ["nami", 7.3e6], ["bambam", 6.4e6]].map(([id, r]) => ({ id, nome: id, tipo: "rest", orc_receita: r, meta_rec_pct: 8 }));
 
@@ -37,5 +39,14 @@ describe("ficha da calibragem", () => {
     expect(c.lideranca.intro).toMatch(/padrão da casa/);
     expect(s.lideranca.intro).toMatch(/dono/);
     expect(i.lideranca.itens.at(-1)).toMatch(/cozinha/);
+  });
+  it("tem mensagem de envio para cada pessoa, com prazo e link", () => {
+    for (const l of LIDERES) {
+      const m = mensagemDe(l, "https://x/c/abc");
+      expect(m).toContain(`Oi, ${l.nome}!`);
+      expect(m).toContain("5 de janeiro");
+      expect(m).toContain("https://x/c/abc");
+      expect(m).not.toContain("conto com você.\n");
+    }
   });
 });

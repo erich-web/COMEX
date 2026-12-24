@@ -10,7 +10,7 @@ import { toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import metasBi from "@/lib/gestao/metas_bi.json";
 import { Apresentacao } from "./apresentacao";
-import { ACOES_EXTRA, DESAFIO, EXPLICA, acoesDe, diaADia, frequencia } from "@/lib/gestao/material";
+import { ACOES_EXTRA, DESAFIO, EXPLICA, acoesDe, diaADia, frequencia, mensagemDe } from "@/lib/gestao/material";
 import { CAMPOS_REGIAO, EH_EVENTO, KPI, KPIS, OPCOES_CAMPOS, kpisParaTexto, type KpiPeso, PARTE_PADRAO, POOL, REMOVIDAS, TETO_SALARIOS, fatiaNaCasa, operacoesDe, parteDe, textoParaKpis, travaCfgDe, REGIOES, regiaoDe, kpiValor, lideresFn, notasFn, simularFn, type Lider, type Nota } from "@/lib/gestao/metas";
 import {
   BONUS_PCT, CAT_NOME, CATS, CUSTO, DRE, MESES, UNIDADES, bonusFn, desviosFn, importarFn, inicParaMovs, iso, modeloFn, mondayOf, movsParaInic, pedeComentario,
@@ -892,7 +892,7 @@ function LinksCalibragem({ docs }: { docs: Docs }) {
     <Card flush title="Links de calibragem" sub="Cada pessoa abre o próprio link, sem login, e vê só o desafio, as metas e as ações dela, sem bônus em reais e sem lucro da casa. Os pesos que ela enviar chegam como proposta no detalhe dela, em “Por líder”. Quem tiver o link consegue abrir: mande só para a pessoa. “Novo link” invalida o anterior.">
       <div className="flex flex-wrap items-center gap-3 px-5 pb-4 sm:px-6">
         {semLink.length ? <button className={btnCls} disabled={pending} onClick={() => gerar(semLink)}>Gerar {semLink.length === itens.length ? "os links" : `${semLink.length} links que faltam`}</button> : null}
-        {itens.some((x) => x.token) ? <button className="text-[14px] font-medium text-[#0071e3] hover:underline" onClick={() => copiar(itens.filter((x) => x.token).map((x) => `${x.l.nome}: ${link(x.token)}`).join("\n"))}>Copiar todos</button> : null}
+        {itens.some((x) => x.token) ? <button className="text-[14px] font-medium text-[#0071e3] hover:underline" onClick={() => copiar(itens.filter((x) => x.token).map((x) => `${x.l.nome}: ${link(x.token)}`).join("\n"))}>Copiar todos os links</button> : null}
         <span className="text-[13px] text-[#86868b]">{recebidas} de {itens.length} propostas recebidas</span>
       </div>
       <ul className="divide-y divide-[#f0f0f2] border-t border-[#f0f0f2]">
@@ -902,7 +902,8 @@ function LinksCalibragem({ docs }: { docs: Docs }) {
             <div className="hidden min-w-0 truncate text-[13px] text-[#6e6e73] sm:block">{x.token ? link(x.token) : "sem link"}</div>
             <div className="flex items-center gap-3 text-[13px]">
               <span className={cn("rounded-full px-2 py-0.5", x.proposta ? "bg-[#e3f5e8] text-[#248a3d]" : "bg-[#f5f5f7] text-[#6e6e73]")}>{x.proposta ? `proposta ${x.proposta}` : "aguardando"}</span>
-              {x.token ? <button className="text-[#0071e3] hover:underline" onClick={() => copiar(link(x.token))}>Copiar</button> : null}
+              {x.token ? <button className="text-[#0071e3] hover:underline" onClick={() => copiar(mensagemDe(x.l, link(x.token)))}>Copiar mensagem</button> : null}
+              {x.token ? <button className="text-[#0071e3] hover:underline" onClick={() => copiar(link(x.token))}>Copiar link</button> : null}
               {x.token ? <button className="text-[#86868b] hover:underline" disabled={pending} onClick={() => gerar([x.l])}>Novo link</button> : null}
             </div>
           </li>
