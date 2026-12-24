@@ -32,7 +32,8 @@ describe("ficha da calibragem", () => {
     const m = fichaFn(base, d, "michel")!, c = fichaFn(base, d, "edinho")!, s = fichaFn(base, d, "luiz")!, i = fichaFn(base, d, "igor")!;
     expect(m.abertura.titulo).toContain("Michel");
     expect(m.abertura.paragrafos.join(" ")).toMatch(/tocam o barco/);
-    expect(m.lideranca.intro).toMatch(/cara da casa/);
+    expect(m.lideranca.intro).toMatch(/ponta da flecha/);
+    expect(m.papel).toBe("Maître");
     expect(c.lideranca.intro).toMatch(/padrão da casa/);
     expect(s.lideranca.intro).toMatch(/dono/);
     expect(i.lideranca.itens.at(-1)).toMatch(/cozinha/);

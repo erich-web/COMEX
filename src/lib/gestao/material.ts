@@ -150,7 +150,7 @@ export function aberturaDe(l: Lider): Abertura {
 export type Lideranca = { intro: string; itens: string[] };
 const LID: Record<string, Lideranca> = {
   metria: {
-    intro: "Você é a cara da casa. O cliente lembra de como foi recebido, e a equipe faz o que vê você fazer.",
+    intro: "O seu desafio em 2027 é ser a ponta da flecha da casa: ir na frente e puxar o time do salão, a venda e a experiência do cliente. Você é a cara da casa. O cliente lembra de como foi recebido, e a equipe faz o que vê você fazer.",
     itens: [
       "Liderar pelo exemplo no salão: presente nos horários de pico, recebendo e circulando.",
       "Formar a equipe: treinar, dar retorno a cada garçom e preparar quem pode crescer.",

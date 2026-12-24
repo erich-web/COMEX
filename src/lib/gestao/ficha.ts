@@ -36,7 +36,7 @@ export function fichaFn(base: unknown, docs: Docs, id: string): Ficha | null {
   const o = docs.premissas.find((p) => p.id === `lider_${id}`);
   const prop = typeof o?.proposta === "string" && o.proposta ? textoParaKpis(o.proposta) : null;
   return {
-    id, nome: l.nome, papel: l.papel, casas: l.casas.map((c) => NOMES_CASA[c]).filter(Boolean),
+    id, nome: l.nome, papel: l.papel.replace(/^Metria/i, "Maître"), casas: l.casas.map((c) => NOMES_CASA[c]).filter(Boolean),
     abertura: aberturaDe(l), lideranca: liderancaDe(l), desafio: DESAFIO[l.id] ?? "", diaADia: diaADia(l),
     acoes: acoesDe(l, docs.premissas).itens.map((t) => t.replace(/ · (COMEX 22\/12|sugestão)$/, "")),
     metas,
